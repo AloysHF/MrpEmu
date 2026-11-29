@@ -17,8 +17,8 @@
     .play-subtitle { color: var(--muted); margin: 0 0 26px; max-width: 630px; }
     .play-stage {
       position: relative;
-      width: min(100%, 560px);
-      aspect-ratio: 3 / 4;
+      width: 100%;
+      aspect-ratio: 4 / 3;
       margin: 0 auto;
       background: var(--ink);
       border: 3px solid var(--violet);
@@ -177,7 +177,7 @@
 
       var loader = document.createElement("script");
       loader.src = "data/loader.js";
-      loader.onload = function () { resetButton.hidden = false; };
+      loader.onload = function () { show(null); resetButton.hidden = false; };
       loader.onerror = function () { booted = false; show(errorLayer); };
       document.head.appendChild(loader);
     }
