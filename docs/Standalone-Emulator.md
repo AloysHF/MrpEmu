@@ -55,6 +55,11 @@ mrpemu [OPTIONS] <MRP_PATH>
 | `--save-state <PATH>` | path | Write a machine snapshot when the run ends (after the last frame or when the window closes). |
 | `-v, --verbose` | flag | Enable debug logging. |
 
+Applications that need Mythroad plugins (payment, Flash engine) download
+them through the store endpoint when the plugin is absent; the offline
+network simulator answers that download locally. Mounting the real plugins
+with `--system-dir` (the layout described below) skips the download and is
+the recommended setup for engine plugins.
 The screen defaults to 240×320. Known package builds are listed in the
 core's resolution database (keyed by content checksum) and boot at their
 original size; `--resolution` forces a size for this run. File and folder

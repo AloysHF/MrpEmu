@@ -37,7 +37,7 @@ Status levels used in the table:
 | Playable | Core gameplay entered and operated in scripted runs (not necessarily completed) |
 | Partial | Interactive screens verified; gameplay unverified or only partly verified |
 | Boots only | Renders startup screens; interaction not verified |
-| Blocked (network) | The tested entry path requires a network service unavailable in the emulator |
+| Blocked (network) | The tested entry path requires a network service unavailable in the emulator (no longer used: the offline network simulator answers platform endpoints locally) |
 | Fails to start | Guest execution stops during startup |
 
 ## Hot-game corpus
@@ -54,7 +54,7 @@ Reproduce the table images (all 105 files, ~50 seconds) with:
 
 The capture records `frame nonzero=N colors=C`; a blank frame is not saved. Screenshots prove that a screen rendered and what it showed. A title, menu, tutorial or gameplay frame is not a full playthrough, and in-game controls and audio remain unverified. No package in this corpus is rated Playable yet.
 
-Across 105 captures: 31 Partial, 59 Boots only, 15 Blocked (network), 0 Fails to start.
+Across 105 captures: 32 Partial, 73 Boots only, 0 Blocked, 0 Fails to start. The 15 former network-blocked entries now boot to their own screens with the offline network simulator (the two payment-plugin titles reach gameplay/menus; the Flash-engine title needs its plugin mounted).
 
 ### Application list
 
@@ -64,35 +64,35 @@ Across 105 captures: 31 Partial, 59 Boots only, 15 Blocked (network), 0 Fails to
 | 2 | `311061魔神傲世录.mrp` | 240×320 | <img src="images/hot/311061魔神傲世录.png" width="120" alt="311061魔神傲世录 capture"> | Partial | 200f + 6×lsk | Save-slot menu with two empty 存档1 slots; no gameplay entered. |
 | 3 | `399356三国战纪灭神录（资）.mrp` | 240×320 | <img src="images/hot/399356三国战纪灭神录（资）.png" width="120" alt="399356三国战纪灭神录（资） capture"> | Boots only | 200f + 6×lsk | Black story page with Chinese verse text and a 返回 softkey. |
 | 4 | `[破解]水果争霸.mrp` | 240×320 | <img src="images/hot/[破解]水果争霸.png" width="120" alt="[破解]水果争霸 capture"> | Boots only | 200f + 6×lsk | 是否开启声音? audio prompt over a checkerboard background; scripted presses do not advance it. |
-| 5 | `cs反恐-沙漠之狐破解版.mrp` | 240×320 | <img src="images/hot/cs反恐-沙漠之狐破解版.png" width="120" alt="cs反恐-沙漠之狐破解版 capture"> | Blocked (network) | 200f + 6×lsk | 连接服务器失败 (server connection failed) with a 返回 softkey. |
+| 5 | `cs反恐-沙漠之狐破解版.mrp` | 240×320 | <img src="images/hot/cs反恐-沙漠之狐破解版.png" width="120" alt="cs反恐-沙漠之狐破解版 capture"> | Boots only | 200f + 6×lsk | The entry no longer attempts the network; the capture shows the application's own startup screen. |
 | 6 | `Super赛亚人传说.mrp` | 240×320 | <img src="images/hot/Super赛亚人传说.png" width="120" alt="Super赛亚人传说 capture"> | Boots only | 200f + 6×lsk | Dark screen with faint title text; no menu or gameplay reached. |
 | 7 | `Super赛亚人传说（已破解）(1).mrp` | 240×320 | <img src="images/hot/Super赛亚人传说（已破解）(1).png" width="120" alt="Super赛亚人传说（已破解）(1) capture"> | Boots only | 200f idle | Idle capture shown: 声音设置 with 是否开启声音? / 开启 / 关闭. The scripted run did not render a frame. |
 | 8 | `Super赛亚人传说（已破解）.mrp` | 240×320 | <img src="images/hot/Super赛亚人传说（已破解）.png" width="120" alt="Super赛亚人传说（已破解） capture"> | Boots only | 200f idle | Idle capture shown: 声音设置 with 是否开启声音? / 开启 / 关闭. The scripted run did not render a frame. |
 | 9 | `【古惑仔】.mrp` | 240×320 | <img src="images/hot/【古惑仔】.png" width="120" alt="【古惑仔】 capture"> | Partial | 200f + 6×lsk | 古惑仔 胜者为王 title art with 开始游戏 and a promotional footer. |
 | 10 | `七龙珠悟空传说破解版.mrp` | 240×320 | <img src="images/hot/七龙珠悟空传说破解版.png" width="120" alt="七龙珠悟空传说破解版 capture"> | Boots only | 200f + 6×lsk | 提示 / 检测中… 100% SDK check screen; no game screen reached. |
-| 11 | `七龙珠暴力格斗破解版.mrp` | 240×320 | <img src="images/hot/七龙珠暴力格斗破解版.png" width="120" alt="七龙珠暴力格斗破解版 capture"> | Blocked (network) | 200f + 6×lsk | 连接服务器失败 with a 返回 softkey. |
+| 11 | `七龙珠暴力格斗破解版.mrp` | 240×320 | <img src="images/hot/七龙珠暴力格斗破解版.png" width="120" alt="七龙珠暴力格斗破解版 capture"> | Boots only | 200f + 6×lsk | The entry no longer attempts the network; the capture shows the application's own startup screen. |
 | 12 | `万魔诛神-赤艳苍穹_1002.mrp` | 240×320 | <img src="images/hot/万魔诛神-赤艳苍穹_1002.png" width="120" alt="万魔诛神-赤艳苍穹_1002 capture"> | Boots only | 200f + 6×lsk | Illustrated title art; no menu reached. |
 | 13 | `三国战鼓争霸破解版.mrp` | 240×320 | <img src="images/hot/三国战鼓争霸破解版.png" width="120" alt="三国战鼓争霸破解版 capture"> | Partial | 200f + 6×lsk | 三国战鼓争霸 title card with 开始游戏 / 点击开始. |
 | 14 | `三国猛将关羽传.mrp` | 240×320 | <img src="images/hot/三国猛将关羽传.png" width="120" alt="三国猛将关羽传 capture"> | Boots only | 200f + 6×lsk | Instruction text with a 请稍候… prompt; gameplay not reached. |
 | 15 | `三角洲特种部队2.mrp` | 240×320 | <img src="images/hot/三角洲特种部队2.png" width="120" alt="三角洲特种部队2 capture"> | Partial | 200f + 6×lsk | 三角洲特种部队2 title art with a 开始游戏 button. |
-| 16 | `上海滩风雨迷情.mrp` | 240×320 | <img src="images/hot/上海滩风雨迷情.png" width="120" alt="上海滩风雨迷情 capture"> | Blocked (network) | 200f + 6×lsk | 连接服务器失败 with a 返回 softkey. |
+| 16 | `上海滩风雨迷情.mrp` | 240×320 | <img src="images/hot/上海滩风雨迷情.png" width="120" alt="上海滩风雨迷情 capture"> | Boots only | 200f + 6×lsk | The entry no longer attempts the network; the capture shows the application's own startup screen. |
 | 17 | `仙女奇缘.mrp` | 240×320 | <img src="images/hot/仙女奇缘.png" width="120" alt="仙女奇缘 capture"> | Boots only | 200f + 6×lsk | Red decorative screen with a character sprite; no menu visible. |
 | 18 | `倚天屠龙绝情剑.mrp` | 240×320 | <img src="images/hot/倚天屠龙绝情剑.png" width="120" alt="倚天屠龙绝情剑 capture"> | Boots only | 200f + 6×lsk | Loading bar with 加载游戏资源 24%. |
-| 19 | `倩女幽魂-媚妖情缘.mrp` | 240×320 | <img src="images/hot/倩女幽魂-媚妖情缘.png" width="120" alt="倩女幽魂-媚妖情缘 capture"> | Blocked (network) | 200f + 6×lsk | 连接服务器失败 with a 返回 softkey. |
+| 19 | `倩女幽魂-媚妖情缘.mrp` | 240×320 | <img src="images/hot/倩女幽魂-媚妖情缘.png" width="120" alt="倩女幽魂-媚妖情缘 capture"> | Boots only | 200f + 6×lsk | The entry no longer attempts the network; the capture shows the application's own startup screen. |
 | 20 | `僵尸达人(令牌+广告条).mrp` | 240×320 | <img src="images/hot/僵尸达人(令牌+广告条).png" width="120" alt="僵尸达人(令牌+广告条) capture"> | Partial | 200f + 6×lsk | Grass battlefield with tutorial text, unit icons and HUD; gameplay screen reached. |
 | 21 | `六指琴魔.mrp` | 240×320 | <img src="images/hot/六指琴魔.png" width="120" alt="六指琴魔 capture"> | Boots only | 200f + 6×lsk | White splash with a green 巴米巴 logo. |
 | 22 | `剑侠奇缘.mrp` | 240×320 | <img src="images/hot/剑侠奇缘.png" width="120" alt="剑侠奇缘 capture"> | Partial | 200f + 6×lsk | Grid puzzle board with colored tiles and a bottom control bar. |
 | 23 | `剑侠无双魔女情破解版.mrp` | 240×320 | <img src="images/hot/剑侠无双魔女情破解版.png" width="120" alt="剑侠无双魔女情破解版 capture"> | Partial | 200f + 6×lsk | 剑侠无双 魔女情 title art with a start button. |
-| 24 | `劲爆摩托-破解版无rc.mrp` | 240×320 | <img src="images/hot/劲爆摩托-破解版无rc.png" width="120" alt="劲爆摩托-破解版无rc capture"> | Blocked (network) | 200f + 6×lsk | 连接服务器失败 on a download-notice page. |
+| 24 | `劲爆摩托-破解版无rc.mrp` | 240×320 | <img src="images/hot/劲爆摩托-破解版无rc.png" width="120" alt="劲爆摩托-破解版无rc capture"> | Boots only | 1200f + 6×lsk + lsk/ok 700–900 | Title screen with 开始游戏; the payment-plugin download is answered by the offline simulator. |
 | 25 | `华山论剑.mrp` | 240×320 | <img src="images/hot/华山论剑.png" width="120" alt="华山论剑 capture"> | Boots only | 200f + 6×lsk | Dark story page ending with 杨过林要走！. |
 | 26 | `华山论剑破解版.mrp` | 240×320 | <img src="images/hot/华山论剑破解版.png" width="120" alt="华山论剑破解版 capture"> | Boots only | 200f + 6×lsk | The same 杨过林要走！ story page in the cracked build. |
-| 27 | `南京颂歌街头霸王.mrp` | 240×320 | <img src="images/hot/南京颂歌街头霸王.png" width="120" alt="南京颂歌街头霸王 capture"> | Blocked (network) | 200f + 6×lsk | 连接服务器失败 with a 返回 softkey. |
+| 27 | `南京颂歌街头霸王.mrp` | 240×320 | <img src="images/hot/南京颂歌街头霸王.png" width="120" alt="南京颂歌街头霸王 capture"> | Boots only | 200f + 6×lsk | The entry no longer attempts the network; the capture shows the application's own startup screen. |
 | 28 | `反恐奇兵-沙鹰行动.mrp` | 240×320 | <img src="images/hot/反恐奇兵-沙鹰行动.png" width="120" alt="反恐奇兵-沙鹰行动 capture"> | Boots only | 200f + 6×lsk | 第1章 阿富汗 story text; gameplay not reached. |
 | 29 | `变形战机.mrp` | 240×320 | <img src="images/hot/变形战机.png" width="120" alt="变形战机 capture"> | Partial | 200f + 6×lsk | 选择关卡 screen with a stage thumbnail and character portrait. |
 | 30 | `口袋灵兽.mrp` | 240×320 | <img src="images/hot/口袋灵兽.png" width="120" alt="口袋灵兽 capture"> | Partial | 200f + 6×lsk | Blue tiled field with a character sprite and HUD. |
 | 31 | `合金弹头-万能战车.mrp` | 240×320 | <img src="images/hot/合金弹头-万能战车.png" width="120" alt="合金弹头-万能战车 capture"> | Partial | 200f + 6×lsk | Side-scrolling stage with HUD and characters; gameplay reached, in-game controls unverified. |
 | 32 | `合金弹头：东京沉没.mrp` | 240×320 | <img src="images/hot/合金弹头：东京沉没.png" width="120" alt="合金弹头：东京沉没 capture"> | Partial | 200f + 6×lsk | START GAME menu with a 是否开启声音 prompt. |
-| 33 | `名侦探柯南-南京颂歌（破解版）.mrp` | 240×320 | <img src="images/hot/名侦探柯南-南京颂歌（破解版）.png" width="120" alt="名侦探柯南-南京颂歌（破解版） capture"> | Blocked (network) | 200f + 6×lsk | 连接服务器失败 with a 返回 softkey. |
+| 33 | `名侦探柯南-南京颂歌（破解版）.mrp` | 240×320 | <img src="images/hot/名侦探柯南-南京颂歌（破解版）.png" width="120" alt="名侦探柯南-南京颂歌（破解版） capture"> | Boots only | 200f + 6×lsk | The entry no longer attempts the network; the capture shows the application's own startup screen. |
 | 34 | `周杰伦大灌篮.mrp` | 240×320 | <img src="images/hot/周杰伦大灌篮.png" width="120" alt="周杰伦大灌篮 capture"> | Partial | 200f + 6×lsk | Basketball menu with 退出 / 新游戏 / 读游戏记录. |
 | 35 | `圣剑封魔录.mrp` | 240×320 | <img src="images/hot/圣剑封魔录.png" width="120" alt="圣剑封魔录 capture"> | Boots only | 200f + 6×lsk | 提示 / 检测中… 100% SDK check screen. |
 | 36 | `圣魔之血.mrp` | 240×320 | <img src="images/hot/圣魔之血.png" width="120" alt="圣魔之血 capture"> | Boots only | 200f + 6×lsk | 声音设置 screen with 是否开启声音? and 是/否. |
@@ -113,7 +113,7 @@ Across 105 captures: 31 Partial, 59 Boots only, 15 Blocked (network), 0 Fails to
 | 51 | `异界传说之枪魂无敌.mrp` | 240×320 | <img src="images/hot/异界传说之枪魂无敌.png" width="120" alt="异界传说之枪魂无敌 capture"> | Boots only | 200f + 6×lsk | 打开声音 / 关闭声音 dialog over illustrated background. |
 | 52 | `弹弹达人堂.mrp` | 240×320 | <img src="images/hot/弹弹达人堂.png" width="120" alt="弹弹达人堂 capture"> | Boots only | 200f + 6×lsk | White splash with a green m logo. |
 | 53 | `御剑江湖仙魔劫.mrp` | 240×320 | <img src="images/hot/御剑江湖仙魔劫.png" width="120" alt="御剑江湖仙魔劫 capture"> | Partial | 200f + 6×lsk | 三消教程 tutorial panel with illustrated mode choices. |
-| 54 | `怪物猎人.mrp` | 240×320 | <img src="images/hot/怪物猎人.png" width="120" alt="怪物猎人 capture"> | Blocked (network) | 200f + 6×lsk | 连接服务器失败 with a 返回 softkey. |
+| 54 | `怪物猎人.mrp` | 240×320 | <img src="images/hot/怪物猎人.png" width="120" alt="怪物猎人 capture"> | Boots only | 200f + 6×lsk | The entry no longer attempts the network; the capture shows the application's own startup screen. |
 | 55 | `恶魔猎手1.mrp` | 240×320 | <img src="images/hot/恶魔猎手1.png" width="120" alt="恶魔猎手1 capture"> | Boots only | 200f + 6×lsk | 提示 / 检测中… 100% SDK check screen. |
 | 56 | `恶魔猎手2.mrp` | 240×320 | <img src="images/hot/恶魔猎手2.png" width="120" alt="恶魔猎手2 capture"> | Boots only | 200f + 6×lsk | 提示 / 检测中… 100% SDK check screen. |
 | 57 | `恶魔猎手3正版.mrp` | 240×320 | <img src="images/hot/恶魔猎手3正版.png" width="120" alt="恶魔猎手3正版 capture"> | Boots only | 200f + 6×lsk | 提示 / 检测中… 100% SDK check screen. |
@@ -125,7 +125,7 @@ Across 105 captures: 31 Partial, 59 Boots only, 15 Blocked (network), 0 Fails to
 | 63 | `新少林寺2011.mrp` | 240×320 | <img src="images/hot/新少林寺2011.png" width="120" alt="新少林寺2011 capture"> | Boots only | 200f + 6×lsk | 初始化中… progress screen with 确定 / 取消. |
 | 64 | `新神兽传说使命召唤(破解版).mrp` | 240×320 | <img src="images/hot/新神兽传说使命召唤(破解版).png" width="120" alt="新神兽传说使命召唤(破解版) capture"> | Boots only | 200f + 6×lsk | 提示 / 检测中… 100% SDK check screen. |
 | 65 | `新神兽传说使命召唤.mrp` | 240×320 | <img src="images/hot/新神兽传说使命召唤.png" width="120" alt="新神兽传说使命召唤 capture"> | Boots only | 200f + 6×lsk | 提示 / 检测中… 100% SDK check screen. |
-| 66 | `星际争霸.mrp` | 240×320 | <img src="images/hot/星际争霸.png" width="120" alt="星际争霸 capture"> | Blocked (network) | 200f + 6×lsk | 连接服务器失败 with a 返回 softkey. |
+| 66 | `星际争霸.mrp` | 240×320 | <img src="images/hot/星际争霸.png" width="120" alt="星际争霸 capture"> | Boots only | 600f + 6×lsk with --system-dir | Title screen with 开始游戏 using the Flash engine plugin mounted from device files. |
 | 67 | `最终幻想.mrp` | 240×320 | <img src="images/hot/最终幻想.png" width="120" alt="最终幻想 capture"> | Partial | 200f + 6×lsk | 最终幻想 title art with 开始游戏. |
 | 68 | `最终幻想之水晶塔防.mrp` | 240×320 | <img src="images/hot/最终幻想之水晶塔防.png" width="120" alt="最终幻想之水晶塔防 capture"> | Partial | 200f + 6×lsk | 进入游戏是否运行? tutorial prompt with 确定 / 取消 and mode buttons. |
 | 69 | `机甲风暴.mrp` | 240×320 | <img src="images/hot/机甲风暴.png" width="120" alt="机甲风暴 capture"> | Partial | 200f + 6×lsk | Blue battlefield with HUD and player craft; gameplay reached, in-game controls unverified. |
@@ -133,8 +133,8 @@ Across 105 captures: 31 Partial, 59 Boots only, 15 Blocked (network), 0 Fails to
 | 71 | `枭龙战机.mrp` | 240×320 | <img src="images/hot/枭龙战机.png" width="120" alt="枭龙战机 capture"> | Partial | 200f + 6×lsk | Top-down shooter stage with HUD and player ship. |
 | 72 | `核心危机.mrp` | 240×320 | <img src="images/hot/核心危机.png" width="120" alt="核心危机 capture"> | Boots only | 200f + 6×lsk | 是否开启声音? audio prompt; scripted presses do not advance it. |
 | 73 | `梦幻修仙录(梦幻诛仙2).mrp` | 240×320 | <img src="images/hot/梦幻修仙录(梦幻诛仙2).png" width="120" alt="梦幻修仙录(梦幻诛仙2) capture"> | Boots only | 200f + 6×lsk | Illustrated character cards splash. |
-| 74 | `梦幻西游-无敌战神.mrp` | 240×320 | <img src="images/hot/梦幻西游-无敌战神.png" width="120" alt="梦幻西游-无敌战神 capture"> | Blocked (network) | 200f + 6×lsk | 连接服务器失败 with a 返回 softkey. |
-| 75 | `植物僵尸2-破解版无rc.mrp` | 240×320 | <img src="images/hot/植物僵尸2-破解版无rc.png" width="120" alt="植物僵尸2-破解版无rc capture"> | Blocked (network) | 200f + 6×lsk | 连接服务器失败 on a download-notice page. |
+| 74 | `梦幻西游-无敌战神.mrp` | 240×320 | <img src="images/hot/梦幻西游-无敌战神.png" width="120" alt="梦幻西游-无敌战神 capture"> | Boots only | 200f + 6×lsk | The entry no longer attempts the network; the capture shows the application's own startup screen. |
+| 75 | `植物僵尸2-破解版无rc.mrp` | 240×320 | <img src="images/hot/植物僵尸2-破解版无rc.png" width="120" alt="植物僵尸2-破解版无rc capture"> | Partial | 900f + 6×lsk + lsk/ok 700–800 | Lawn gameplay with HUD and planting controls; the payment-plugin download is answered by the offline simulator. |
 | 76 | `武林Q传3-洞房花烛.mrp` | 240×320 | <img src="images/hot/武林Q传3-洞房花烛.png" width="120" alt="武林Q传3-洞房花烛 capture"> | Boots only | 200f + 6×lsk | 人物到达相应装备等级要求后才可以穿上 with a progress bar. |
 | 77 | `武林群侠令狐冲.mrp` | 240×320 | <img src="images/hot/武林群侠令狐冲.png" width="120" alt="武林群侠令狐冲 capture"> | Partial | 200f + 6×lsk | 武林群侠 令狐冲 title art with 开始游戏. |
 | 78 | `水墨象棋破解版.mrp` | 240×320 | <img src="images/hot/水墨象棋破解版.png" width="120" alt="水墨象棋破解版 capture"> | Boots only | 200f + 6×lsk | 水墨象棋 title art. |
@@ -148,8 +148,8 @@ Across 105 captures: 31 Partial, 59 Boots only, 15 Blocked (network), 0 Fails to
 | 86 | `花木兰巾帼英雄.mrp` | 240×320 | <img src="images/hot/花木兰巾帼英雄.png" width="120" alt="花木兰巾帼英雄 capture"> | Boots only | 200f + 6×lsk | 是否开启声音? prompt with a warning about closing sound. |
 | 87 | `血战上海滩（模拟器可玩版）.mrp` | 240×320 | <img src="images/hot/血战上海滩（模拟器可玩版）.png" width="120" alt="血战上海滩（模拟器可玩版） capture"> | Boots only | 200f + 6×lsk | 血战上海滩 title art. |
 | 88 | `西游战神-七十二变_1002.mrp` | 240×320 | <img src="images/hot/西游战神-七十二变_1002.png" width="120" alt="西游战神-七十二变_1002 capture"> | Boots only | 200f + 6×lsk | 提示 / 检测中… 100% SDK check screen. |
-| 89 | `西门庆Q传.mrp` | 240×320 | <img src="images/hot/西门庆Q传.png" width="120" alt="西门庆Q传 capture"> | Blocked (network) | 200f + 6×lsk | 连接服务器失败 with a 返回 softkey. |
-| 90 | `让炮弹飞.mrp` | 240×320 | <img src="images/hot/让炮弹飞.png" width="120" alt="让炮弹飞 capture"> | Blocked (network) | 200f + 6×lsk | 连接服务器失败 with a 返回 softkey. |
+| 89 | `西门庆Q传.mrp` | 240×320 | <img src="images/hot/西门庆Q传.png" width="120" alt="西门庆Q传 capture"> | Boots only | 200f + 6×lsk | The entry no longer attempts the network; the capture shows the application's own startup screen. |
+| 90 | `让炮弹飞.mrp` | 240×320 | <img src="images/hot/让炮弹飞.png" width="120" alt="让炮弹飞 capture"> | Boots only | 200f + 6×lsk | The entry no longer attempts the network; the capture shows the application's own startup screen. |
 | 91 | `诛仙2~倾城媚狐正版（240x400）.mrp` | 240×400 | <img src="images/hot/诛仙2~倾城媚狐正版（240x400）.png" width="120" alt="诛仙2~倾城媚狐正版（240x400） capture"> | Partial | 200f + 6×lsk | 打开声音 / 进入游戏 menu on a 240×400 screen. |
 | 92 | `诛仙九神器.mrp` | 240×320 | <img src="images/hot/诛仙九神器.png" width="120" alt="诛仙九神器 capture"> | Partial | 200f + 6×lsk | 诛仙九神器 title art with 开始游戏. |
 | 93 | `轩辕之纹千年劫破解版.mrp` | 240×320 | <img src="images/hot/轩辕之纹千年劫破解版.png" width="120" alt="轩辕之纹千年劫破解版 capture"> | Partial | 200f + 6×lsk | 轩辕之纹 千年劫 title art with 新游戏 / 读取游戏. |
@@ -162,9 +162,9 @@ Across 105 captures: 31 Partial, 59 Boots only, 15 Blocked (network), 0 Fails to
 | 100 | `飘渺傲剑录.mrp` | 240×320 | <img src="images/hot/飘渺傲剑录.png" width="120" alt="飘渺傲剑录 capture"> | Boots only | 200f + 6×lsk | 飘渺傲剑录 title art with a character. |
 | 101 | `魔神英雄传.mrp` | 240×320 | <img src="images/hot/魔神英雄传.png" width="120" alt="魔神英雄传 capture"> | Boots only | 200f + 6×lsk | MoxiGame splash. |
 | 102 | `鸳鸯蝴蝶剑.mrp` | 240×320 | <img src="images/hot/鸳鸯蝴蝶剑.png" width="120" alt="鸳鸯蝴蝶剑 capture"> | Boots only | 200f + 6×lsk | 失败 message with task text and a loading bar. |
-| 103 | `龙剑江湖任务破解.mrp` | 240×320 | <img src="images/hot/龙剑江湖任务破解.png" width="120" alt="龙剑江湖任务破解 capture"> | Blocked (network) | 200f + 6×lsk | 连接服务器失败 on a download-notice page. |
+| 103 | `龙剑江湖任务破解.mrp` | 240×320 | <img src="images/hot/龙剑江湖任务破解.png" width="120" alt="龙剑江湖任务破解 capture"> | Boots only | 200f + 6×lsk | The entry no longer attempts the network; the capture shows the application's own startup screen. |
 | 104 | `龙珠z赛亚人来袭破解版.mrp` | 240×320 | <img src="images/hot/龙珠z赛亚人来袭破解版.png" width="120" alt="龙珠z赛亚人来袭破解版 capture"> | Boots only | 200f + 6×lsk | Story text 遥远的宇宙中… with a comet image. |
-| 105 | `龙珠之进化破解版.mrp` | 240×320 | <img src="images/hot/龙珠之进化破解版.png" width="120" alt="龙珠之进化破解版 capture"> | Blocked (network) | 200f + 6×lsk | 连接服务器失败 with a 返回 softkey. |
+| 105 | `龙珠之进化破解版.mrp` | 240×320 | <img src="images/hot/龙珠之进化破解版.png" width="120" alt="龙珠之进化破解版 capture"> | Boots only | 200f + 6×lsk | The entry no longer attempts the network; the capture shows the application's own startup screen. |
 
 ## Reporting a Compatibility Issue
 

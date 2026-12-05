@@ -77,6 +77,14 @@ The frontends may seed guest storage with optional device files at load
 time. The core supplies fallback bitmap fonts and the GB12 companion file
 for applications that read them directly. Native edit dialogs accept text
 from the frontend and return UCS-2 text through the guest's edit handle.
+Network calls run through an offline simulator (`network.rs`). Host names
+resolve to a loopback-style address, sockets connect and report their state
+through `mr_plat(MR_CONNECT)`, and a complete HTTP request is answered from
+local rules: the store's `simpleDownload` endpoint returns a platform
+envelope carrying the running package, so plugin downloads complete without
+a server. Nothing in the simulator touches the host network, which keeps
+replays deterministic. The download flow also exercises `mr_rename` and
+`mr_rmDir`, which the filesystem now implements.
 The framebuffer supports arbitrary feature-phone sizes (240×320 by
 default). The intended size comes from a generated resolution database
 (`resolution_db.rs`, keyed by content checksum and size) or an explicit

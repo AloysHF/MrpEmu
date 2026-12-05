@@ -26,6 +26,7 @@ pub mod input;
 pub mod lua_pattern;
 pub mod luastate;
 pub mod md5;
+pub mod network;
 pub mod opcodes;
 pub mod package;
 pub mod resolution_db;
