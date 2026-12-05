@@ -419,7 +419,8 @@ pub struct Guest {
     heap_min: u32,
     heap_top: u32,
     extended_allocations: BTreeMap<u32, u32>,
-    offline_sockets: u16,
+    /// Offline network simulator: sockets, DNS, and local responses.
+    pub network: crate::network::NetworkState,
     /// Guest address of the ext's registered event handler.
     pub c_function: u32,
     /// Guest address of the ext's `mr_c_function_st`.
@@ -572,7 +573,7 @@ impl Guest {
             heap_min: HEAP_LEN,
             heap_top: 0,
             extended_allocations: BTreeMap::new(),
-            offline_sockets: 0,
+            network: crate::network::NetworkState::default(),
             c_function: 0,
             c_function_p: 0,
             ext_load_base: EXT_BASE,
@@ -1825,6 +1826,7 @@ impl Guest {
         const MR_SUCCESS: i32 = 0;
         const MR_FAILED: i32 = -1;
         const MR_IGNORE: i32 = 1;
+        const MR_WAITING: i32 = 2;
 
         match slot {
             0 => self.heap_malloc(self.cpu.reg_get(self.cpu.mode(), R0)) as i32,
@@ -1981,6 +1983,7 @@ impl Guest {
                 let command = self.cpu.reg_get(mode, R0);
                 let parameter = self.cpu.reg_get(mode, R1);
                 match command {
+                    1001 => self.network.state(parameter).unwrap_or(MR_FAILED), // MR_CONNECT: socket state
                     1011 if parameter <= 1 => MR_SUCCESS, // Incoming SMS notifications.
                     1101 if matches!(parameter, 2..=4) => 1000, // MR_PLAT_VALUE_BASE + 0 messages.
                     1011 | 1101 => MR_FAILED,
@@ -2093,7 +2096,37 @@ impl Guest {
                 self.dirty_files.remove(&name);
                 MR_SUCCESS
             }
-            48 => MR_FAILED, // mr_rename
+            48 => {
+                // mr_rename(old, new): rename in place so open handles that
+                // reference other file indices stay valid.
+                let mode = self.cpu.mode();
+                let old = self.guest_cstring(self.cpu.reg_get(mode, R0), 512);
+                let new = self.guest_cstring(self.cpu.reg_get(mode, R1), 512);
+                let old = self.resolve_storage_path(&encoding_rs::GBK.decode(&old).0);
+                let new = self.resolve_storage_path(&encoding_rs::GBK.decode(&new).0);
+                log::debug!("mr_rename({old:?} -> {new:?})");
+                if old.is_empty() || new.is_empty() || old == new {
+                    return MR_FAILED;
+                }
+                let Some(old_index) = self.files.iter().position(|(name, _)| name == &old) else {
+                    return MR_FAILED;
+                };
+                let data = self.files[old_index].1.clone();
+                match self.files.iter().position(|(name, _)| name == &new) {
+                    Some(target) => {
+                        // Overwrite: the target keeps its index and name; the
+                        // old entry retires under an empty name that guest
+                        // paths cannot produce.
+                        self.files[target].1 = data;
+                        self.files[old_index].0.clear();
+                        self.files[old_index].1.clear();
+                    }
+                    None => self.files[old_index].0 = new.clone(),
+                }
+                self.dirty_files.remove(&old);
+                self.dirty_files.insert(new);
+                MR_SUCCESS
+            }
             49 => {
                 let name = self.guest_file_path();
                 if name.is_empty() || self.find_file(&name, false).is_some() {
@@ -2102,7 +2135,41 @@ impl Guest {
                 self.directories.insert(name);
                 MR_SUCCESS
             }
-            50 => MR_FAILED, // mr_rmDir
+            50 => {
+                // mr_rmDir(name): drop the directory and anything recorded
+                // under it.
+                let name = self.guest_file_path();
+                let prefix = format!("{name}/");
+                let files: Vec<String> = self
+                    .files
+                    .iter()
+                    .filter(|(entry, _)| entry.starts_with(&prefix))
+                    .map(|(entry, _)| entry.clone())
+                    .collect();
+                for file in &files {
+                    self.files.retain(|(entry, _)| entry != file);
+                    self.dirty_files.remove(file);
+                }
+                let directories: Vec<String> = self
+                    .directories
+                    .iter()
+                    .filter(|entry| entry.as_str() == name.as_str() || entry.starts_with(&prefix))
+                    .cloned()
+                    .collect();
+                for directory in &directories {
+                    self.directories.remove(directory);
+                }
+                log::debug!(
+                    "mr_rmDir({name:?}): {} files, {} directories",
+                    files.len(),
+                    directories.len()
+                );
+                if directories.is_empty() && files.is_empty() {
+                    MR_FAILED
+                } else {
+                    MR_SUCCESS
+                }
+            }
             51 => MR_FAILED, // mr_findStart
             52 => MR_FAILED, // mr_findGetNext
             53 => MR_FAILED, // mr_findStop
@@ -2183,7 +2250,11 @@ impl Guest {
             }
             59 | 60 => MR_FAILED, // SMS/call: never dial out
             61 => 0,              // network id
-            62 => MR_FAILED,      // connectWAP: offline
+            62 => {
+                let url = self.guest_cstring(self.cpu.reg_get(self.cpu.mode(), R0), 256);
+                log::debug!("mr_connectWAP({:?})", String::from_utf8_lossy(&url));
+                MR_FAILED // connectWAP: offline
+            }
             // GUI natives: menu/dialog/text/edit/win. Each Create returns a
             // nonzero handle; Set/Show/Refresh return MR_SUCCESS; Release
             // return success. This lets ext code that builds
@@ -2355,36 +2426,112 @@ impl Guest {
                 self.w32(buffer + 8, 16);
                 MR_SUCCESS
             }
-            81 => MR_SUCCESS, // Initialize the offline transport.
-            82 => {
-                self.offline_sockets = 0;
+            81 => {
+                let mode = self.cpu.mode();
+                let text = self.guest_cstring(self.cpu.reg_get(mode, R1), 32);
+                let mode_name = String::from_utf8_lossy(&text).into_owned();
+                log::debug!("mr_initNetwork({mode_name:?})");
+                self.network.init(&mode_name);
                 MR_SUCCESS
+            }
+            82 => {
+                log::debug!("mr_closeNetwork");
+                self.network.close_all();
+                MR_SUCCESS
+            }
+            83 => {
+                let mode = self.cpu.mode();
+                let name = self.guest_cstring(self.cpu.reg_get(mode, R0), 256);
+                let host = String::from_utf8_lossy(&name).into_owned();
+                log::debug!("mr_getHostByName({host:?})");
+                self.network.resolve(&host) as i32
             }
             84 => {
                 let mode = self.cpu.mode();
                 let kind = self.cpu.reg_get(mode, R0);
                 let protocol = self.cpu.reg_get(mode, R1);
-                let index = self.offline_sockets.trailing_ones();
-                if kind > 1 || kind != protocol || index >= u16::BITS {
+                log::trace!("mr_socket(type={kind}, protocol={protocol})");
+                match self.network.open(kind, protocol) {
+                    Some(handle) => handle as i32,
+                    None => MR_FAILED,
+                }
+            }
+            85 => {
+                let mode = self.cpu.mode();
+                let socket = self.cpu.reg_get(mode, R0);
+                let ip = self.cpu.reg_get(mode, R1);
+                let port = self.cpu.reg_get(mode, R2);
+                log::debug!("mr_connect(s={socket}, ip={ip:#010x}, port={port})");
+                if !self.network.connect(socket, ip, port as u16) {
                     return MR_FAILED;
                 }
-                self.offline_sockets |= 1 << index;
-                index as i32 + 1
+                // MR_SOCKET_NONBLOCK (1) is asynchronous: report MR_WAITING
+                // and let the guest poll mr_plat(MR_CONNECT). The offline
+                // connection is already complete, so the first poll succeeds.
+                if self.cpu.reg_get(self.cpu.mode(), R3) != 0 {
+                    MR_WAITING
+                } else {
+                    MR_SUCCESS
+                }
             }
             86 => {
-                let index = self.cpu.reg_get(self.cpu.mode(), R0).wrapping_sub(1);
-                if index >= u16::BITS || self.offline_sockets & (1 << index) == 0 {
-                    return MR_FAILED;
+                let socket = self.cpu.reg_get(self.cpu.mode(), R0);
+                log::trace!("mr_closeSocket({socket})");
+                if self.network.close(socket) {
+                    MR_SUCCESS
+                } else {
+                    MR_FAILED
                 }
-                self.offline_sockets &= !(1 << index);
-                MR_SUCCESS
             }
-            83 | 85 | 87..=90 => {
-                warn_once(
-                    "net",
-                    format!("mr_table slot {slot} (network) is offline; failing"),
-                );
-                MR_FAILED
+            87 | 88 => {
+                // mr_recv / mr_recvfrom: copy queued response bytes into the
+                // guest buffer; zero means "nothing yet" like the platform.
+                let mode = self.cpu.mode();
+                let socket = self.cpu.reg_get(mode, R0);
+                let buffer = self.cpu.reg_get(mode, R1);
+                let len = self.cpu.reg_get(mode, R2) as usize;
+                let bytes = self.network.recv(socket, len);
+                match bytes {
+                    Some(bytes) => {
+                        for (index, byte) in bytes.iter().enumerate() {
+                            self.mem[buffer as usize + index] = *byte;
+                        }
+                        bytes.len() as i32
+                    }
+                    None => 0,
+                }
+            }
+            89 | 90 => {
+                // mr_send / mr_sendto: feed the simulator; a complete HTTP
+                // request is answered locally.
+                let mode = self.cpu.mode();
+                let socket = self.cpu.reg_get(mode, R0);
+                let buffer = self.cpu.reg_get(mode, R1);
+                let len = self.cpu.reg_get(mode, R2) as usize;
+                let bytes = self
+                    .guest_bytes(buffer, len.min(MAX_REQUEST_LEN))
+                    .unwrap_or_default();
+                if !bytes.is_empty() {
+                    let line_end = bytes
+                        .windows(2)
+                        .position(|window| window == b"\r\n")
+                        .unwrap_or(bytes.len().min(80));
+                    log::debug!(
+                        "mr_send(s={socket}, {} bytes): {:?}",
+                        bytes.len(),
+                        String::from_utf8_lossy(&bytes[..line_end])
+                    );
+                }
+                let package = self
+                    .files
+                    .iter()
+                    .find(|(name, _)| name == "app.mrp")
+                    .map(|(_, data)| data.as_slice())
+                    .unwrap_or(&[]);
+                match self.network.send(socket, &bytes, package) {
+                    Some(count) => count as i32,
+                    None => MR_FAILED,
+                }
             }
             113 => {
                 let state = self.cpu.reg_get(self.cpu.mode(), R0);
@@ -5275,6 +5422,9 @@ pub fn local_datetime() -> (u32, u32, u32, u32, u32, u32) {
     )
 }
 
+/// Bound on a single guest send copied for the network simulator.
+const MAX_REQUEST_LEN: usize = 64 * 1024;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -5612,7 +5762,7 @@ mod tests {
     }
 
     #[test]
-    fn offline_transport_initializes_but_cannot_connect() {
+    fn offline_transport_connects_and_reports_state() {
         let mut guest = Guest::new(GuestConfig::default(), Vec::new());
         let mut screen = crate::display::Screen::default();
         let mode = guest.cpu.mode();
@@ -5620,7 +5770,19 @@ mod tests {
         let socket = guest.dispatch(84, &mut screen);
         assert!(socket > 0);
         guest.cpu.reg_set(mode, R0, socket as u32);
-        assert_eq!(guest.dispatch(85, &mut screen), -1);
+        // Non-blocking connect: MR_WAITING, then the state poll succeeds.
+        guest.cpu.reg_set(mode, R1, crate::network::OFFLINE_ADDRESS);
+        guest.cpu.reg_set(mode, R2, 80);
+        guest.cpu.reg_set(mode, R3, 1);
+        assert_eq!(guest.dispatch(85, &mut screen), 2);
+        guest.cpu.reg_set(mode, R0, 1001); // mr_plat(MR_CONNECT)
+        guest.cpu.reg_set(mode, R1, socket as u32);
+        assert_eq!(guest.dispatch(37, &mut screen), 0);
+        // A blocking connect reports success directly.
+        guest.cpu.reg_set(mode, R0, socket as u32);
+        guest.cpu.reg_set(mode, R3, 0);
+        assert_eq!(guest.dispatch(85, &mut screen), 0);
+        guest.cpu.reg_set(mode, R0, socket as u32);
         assert_eq!(guest.dispatch(86, &mut screen), 0);
         assert_eq!(guest.dispatch(86, &mut screen), -1);
         assert_eq!(guest.dispatch(82, &mut screen), 0);
