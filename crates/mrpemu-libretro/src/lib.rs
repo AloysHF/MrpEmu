@@ -354,11 +354,14 @@ pub extern "C" fn retro_reset() {
         let Some(emulator) = core.emulator.as_ref() else {
             return;
         };
-        let (width, height) = (emulator.screen().width(), emulator.screen().height());
         let files = emulator.vfs().clone();
         match MrpMachine::load(core.content.clone()) {
             Ok(mut emulator) => {
-                emulator.set_resolution(width, height);
+                // `load` resolves the database entry (or the 240x320
+                // default); an explicit option overrides it.
+                if let Some((width, height)) = applied.resolution {
+                    emulator.set_resolution(width, height);
+                }
                 *emulator.vfs_mut() = files;
                 core.set_emulator(emulator);
                 if let Some(emulator) = core.emulator.as_mut() {
@@ -393,6 +396,22 @@ pub extern "C" fn retro_run() {
         if options::core_options_changed(environment) {
             let applied = options::read_core_options(environment);
             emulator.set_volume(applied.volume);
+            let target = applied.resolution.unwrap_or_else(|| {
+                mrpemu_core::resolution_db::resolution_for_package(emulator.package())
+                    .unwrap_or(mrpemu_core::resolution_db::DEFAULT_RESOLUTION)
+            });
+            if (u32::from(target.0), u32::from(target.1))
+                != (
+                    emulator.screen().width().into(),
+                    emulator.screen().height().into(),
+                )
+            {
+                log::info!(
+                    "resolution change to {}x{} takes effect after reset",
+                    target.0,
+                    target.1
+                );
+            }
             log::info!("core options applied: volume={}", applied.volume);
         }
 
@@ -576,6 +595,16 @@ pub unsafe extern "C" fn retro_load_game(info: *const GameInfo) -> bool {
         core.content = emulator.package().to_vec();
         let environment = core.callbacks.environment;
         let applied = options::read_core_options(environment);
+        // Explicit option wins over the package's resolution-database entry
+        // (which `MrpMachine::from_path` already applied).
+        if let Some((width, height)) = applied.resolution {
+            emulator.set_resolution(width, height);
+        }
+        log::info!(
+            "screen: {}x{}",
+            emulator.screen().width(),
+            emulator.screen().height()
+        );
         core.set_emulator(emulator);
         if let Some(emulator) = core.emulator.as_mut() {
             emulator.set_volume(applied.volume);
