@@ -5,7 +5,7 @@ use std::path::Path;
 use std::rc::Rc;
 use std::time::Duration;
 
-use crate::display::{Screen, DEFAULT_HEIGHT, DEFAULT_WIDTH};
+use crate::display::Screen;
 use crate::error::MrpError;
 use crate::format::MrpHeader;
 use crate::input::{InputState, MrpKey, TouchState};
@@ -51,12 +51,19 @@ fn default_volume() -> u32 {
 
 impl MrpMachine {
     /// Parses `data` as a `.mrp` package and prepares the machine state.
+    ///
+    /// The screen size comes from the resolution database when the package
+    /// is a known build, otherwise the 240x320 default. Frontends apply an
+    /// explicit user choice with [`MrpMachine::set_resolution`] before the
+    /// first frame.
     pub fn load(data: Vec<u8>) -> Result<Self, MrpError> {
         let header = MrpHeader::parse(&data)?;
+        let resolution = crate::resolution_db::resolution_for_package(&data)
+            .unwrap_or(crate::resolution_db::DEFAULT_RESOLUTION);
         let mut machine = Self {
             header,
             package: data,
-            screen: Screen::new(DEFAULT_WIDTH, DEFAULT_HEIGHT),
+            screen: Screen::new(resolution.0, resolution.1),
             input: InputState::new(),
             vfs: MemoryVfs::new(),
             script: None,
@@ -66,23 +73,18 @@ impl MrpMachine {
             last_touch: TouchState::default(),
             persist_dir: None,
             volume: 100,
-            resolution: (240, 320),
+            resolution,
             pending_audio_sink: None,
         };
         machine.draw_placeholder();
         Ok(machine)
     }
 
-    /// Convenience loader that reads the package from `path` first.
+    /// Convenience loader that reads the package from `path` first. The
+    /// resolution comes from the package content (database lookup + default),
+    /// never from the file or directory name.
     pub fn from_path(path: impl AsRef<Path>) -> Result<Self, MrpError> {
-        let path = path.as_ref();
-        let mut machine = Self::load(std::fs::read(path)?)?;
-        let (width, height) = resolution_from_path(path);
-        if (width, height) != machine.resolution {
-            machine.set_resolution(width, height);
-            machine.draw_placeholder();
-        }
-        Ok(machine)
+        Self::load(std::fs::read(path.as_ref())?)
     }
 
     pub fn header(&self) -> &MrpHeader {
@@ -717,26 +719,11 @@ impl MrpMachine {
     }
 }
 
-fn resolution_from_path(path: &Path) -> (u16, u16) {
-    for component in path.components().rev() {
-        let label = component.as_os_str().to_string_lossy().to_ascii_lowercase();
-        if label.contains("240x400") || label.contains("240×400") {
-            return (240, 400);
-        }
-        if label.contains("320x480") || label.contains("320×480") {
-            return (320, 480);
-        }
-        if label.contains("240x320") || label.contains("240×320") {
-            return (240, 320);
-        }
-    }
-    (DEFAULT_WIDTH, DEFAULT_HEIGHT)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::cfunction::{Guest, EXT_BASE, TABLE_BASE};
+    use crate::display::{DEFAULT_HEIGHT, DEFAULT_WIDTH};
 
     fn sample_package() -> Vec<u8> {
         let mut data = vec![0u8; crate::format::FULL_HEADER_SIZE];
@@ -769,8 +756,16 @@ mod tests {
     fn load_prepares_default_screen_and_placeholder() {
         let mut machine = MrpMachine::load(sample_package()).expect("sample package must load");
 
-        assert_eq!(machine.screen().width(), DEFAULT_WIDTH);
-        assert_eq!(machine.screen().height(), DEFAULT_HEIGHT);
+        // The sample bytes are not in the resolution database, so the
+        // default 240x320 applies (names or paths never influence this).
+        assert_eq!(
+            machine.screen().width(),
+            crate::resolution_db::DEFAULT_RESOLUTION.0
+        );
+        assert_eq!(
+            machine.screen().height(),
+            crate::resolution_db::DEFAULT_RESOLUTION.1
+        );
         assert_eq!(machine.screen().pixels()[0], PLACEHOLDER_FRAME);
         assert_eq!(
             machine.screen().pixels()[PLACEHOLDER_CENTER],
