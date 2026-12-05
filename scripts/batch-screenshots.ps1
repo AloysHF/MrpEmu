@@ -100,6 +100,13 @@ $recipes = @{
     "山脊赛车-无rc破解版" = @{ Frames = 200; Press = @() }
     "战国英雄传" = @{ Frames = 200; Press = @() }
     "指环王之霍比特人正版（240x400）" = @{ Frames = 200; Press = @() }
+
+    # Former network-blocked titles: the offline simulator completes the
+    # payment-plugin download around frame 600, so the capture continues with
+    # confirmation presses afterwards. 星际争霸 also needs the Flash engine
+    # plugin (-SystemDirectory) to reach its title screen.
+    "植物僵尸2-破解版无rc" = @{ Frames = 900; Press = @("30:lsk", "60:lsk", "90:lsk", "120:lsk", "150:lsk", "180:lsk", "700:lsk", "750:lsk", "800:ok") }
+    "劲爆摩托-破解版无rc" = @{ Frames = 1200; Press = @("30:lsk", "60:lsk", "90:lsk", "120:lsk", "150:lsk", "180:lsk", "700:lsk", "750:lsk", "800:ok", "900:ok") }
 }
 
 $games = @(Get-ChildItem -LiteralPath $GameDirectory -Recurse -File |
