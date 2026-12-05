@@ -9,24 +9,37 @@ use crate::ffi::{
 };
 
 pub const OPTION_VOLUME: &CStr = c"mrpemu_volume";
+pub const OPTION_RESOLUTION: &CStr = c"mrpemu_resolution";
 
 /// A parsed snapshot of the core options the frontend reports.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CoreOptions {
     pub volume: u32,
+    /// Explicit simulated screen size; `None` keeps the package's resolution
+    /// database entry (or the 240x320 default).
+    pub resolution: Option<(u16, u16)>,
 }
 
 impl Default for CoreOptions {
     fn default() -> Self {
-        Self { volume: 100 }
+        Self {
+            volume: 100,
+            resolution: None,
+        }
     }
 }
 
-fn option_variables() -> [RetroVariable; 2] {
+fn option_variables() -> [RetroVariable; 3] {
     [
         RetroVariable {
             key: OPTION_VOLUME.as_ptr(),
             value: c"Audio Volume (%); 100|90|80|70|60|50|40|30|20|10|0"
+                .as_ptr()
+                .cast_mut(),
+        },
+        RetroVariable {
+            key: OPTION_RESOLUTION.as_ptr(),
+            value: c"Resolution; Auto|240x320|240x400|320x480|480x800|320x240"
                 .as_ptr()
                 .cast_mut(),
         },
@@ -89,9 +102,91 @@ pub fn core_options_changed(callback: EnvironmentCallback) -> bool {
 /// and clamping: unset and malformed values fall back to the defaults, and
 /// out-of-range numbers clamp instead of failing the run.
 pub fn read_core_options(callback: EnvironmentCallback) -> CoreOptions {
+    read_core_options_with(|key| get_core_option(callback, key))
+}
+
+/// The option parsing body, split out so tests can feed values without a
+/// live frontend callback.
+fn read_core_options_with(mut get: impl FnMut(&CStr) -> Option<String>) -> CoreOptions {
     let mut options = CoreOptions::default();
-    if let Some(volume) = get_core_option(callback, OPTION_VOLUME) {
+    if let Some(volume) = get(OPTION_VOLUME) {
         options.volume = volume.trim().parse::<u32>().unwrap_or(100).min(100);
     }
+    if let Some(resolution) = get(OPTION_RESOLUTION) {
+        options.resolution = parse_resolution(&resolution);
+    }
     options
+}
+
+/// Parses `Auto` (or anything unrecognised) as no override, and
+/// `WIDTHxHEIGHT` within a sane feature-phone range as an explicit size.
+fn parse_resolution(value: &str) -> Option<(u16, u16)> {
+    let value = value.trim();
+    if value.eq_ignore_ascii_case("auto") || value.is_empty() {
+        return None;
+    }
+    let normalized = value.replace(['×', 'x', 'X', '*'], " ");
+    let mut parts = normalized.split_whitespace();
+    let (Some(width), Some(height), None) = (parts.next(), parts.next(), parts.next()) else {
+        return None;
+    };
+    let (Ok(width), Ok(height)) = (width.parse::<u16>(), height.parse::<u16>()) else {
+        return None;
+    };
+    let in_range = |value: u16| (64..=1024).contains(&value);
+    (in_range(width) && in_range(height)).then_some((width, height))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn options(values: &'static [(&'static CStr, &'static str)]) -> CoreOptions {
+        read_core_options_with(|key| {
+            values
+                .iter()
+                .find(|(name, _)| *name == key)
+                .map(|(_, value)| (*value).to_string())
+        })
+    }
+
+    #[test]
+    fn unset_options_fall_back_to_defaults() {
+        let parsed = options(&[]);
+        assert_eq!(parsed.volume, 100);
+        assert_eq!(parsed.resolution, None, "Auto is the default");
+    }
+
+    #[test]
+    fn reads_volume_and_resolution_values() {
+        let parsed = options(&[(OPTION_VOLUME, "40"), (OPTION_RESOLUTION, "320x480")]);
+        assert_eq!(parsed.volume, 40);
+        assert_eq!(parsed.resolution, Some((320, 480)));
+    }
+
+    #[test]
+    fn accepts_the_multiplication_sign_and_x_variants() {
+        for value in ["240×400", "240X400", "240*400", " 240 x 400 "] {
+            assert_eq!(
+                parse_resolution(value),
+                Some((240, 400)),
+                "should parse {value:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn malformed_or_out_of_range_resolutions_mean_auto() {
+        for value in [
+            "Auto", "auto", "", "wide", "320", "320x", "x480", "10x10", "2000x320",
+        ] {
+            assert_eq!(parse_resolution(value), None, "should reject {value:?}");
+        }
+    }
+
+    #[test]
+    fn out_of_range_volume_clamps() {
+        assert_eq!(options(&[(OPTION_VOLUME, "250")]).volume, 100);
+        assert_eq!(options(&[(OPTION_VOLUME, "abc")]).volume, 100);
+    }
 }

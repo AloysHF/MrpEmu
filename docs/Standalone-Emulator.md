@@ -40,8 +40,9 @@ mrpemu [OPTIONS] <MRP_PATH>
 | Option | Value | Description |
 |---|---|---|
 | `<MRP_PATH>` | path | *required* — path to the `.mrp` application package. |
-| `--scale <SCALE>` | positive integer | Window scale factor applied to the detected framebuffer size. Defaults to 2. |
+| `--scale <SCALE>` | positive integer | Window scale factor applied to the guest framebuffer. Defaults to 1 (native pixels). |
 | `--system-dir <DIR>` | path | Root directory for optional Mythroad device files. Defaults to the package's parent directory. |
+| `--resolution <auto\|WxH>` | text | Simulated screen size. `auto` (default) uses the shipped resolution database for known builds and 240×320 otherwise; `320x480` style values override it for this run. |
 | `--headless` | flag | Run without opening a window, then exit. |
 | `--frames <COUNT>` | integer | Number of frames to run in headless mode. Defaults to 60. |
 | `--instruction-limit <COUNT>` | integer | Total guest instruction budget for boot and headless frames; `0` is unlimited. Defaults to 512000000. Ignored in windowed mode. |
@@ -54,9 +55,10 @@ mrpemu [OPTIONS] <MRP_PATH>
 | `--save-state <PATH>` | path | Write a machine snapshot when the run ends (after the last frame or when the window closes). |
 | `-v, --verbose` | flag | Enable debug logging. |
 
-The screen defaults to 240×320. A file or parent folder labeled `240x400`
-or `320x480` selects that size. Labels can also use the multiplication sign
-`×`.
+The screen defaults to 240×320. Known package builds are listed in the
+core's resolution database (keyed by content checksum) and boot at their
+original size; `--resolution` forces a size for this run. File and folder
+names are never used to guess a resolution.
 
 ## Loading Applications
 
@@ -64,8 +66,11 @@ or `320x480` selects that size. Labels can also use the multiplication sign
 # Load an application at its original screen size
 mrpemu path/to/app.mrp --scale 1
 
-# Open a 2x window (480×640)
+# Open a 2x window (480×640 for a 240×320 guest)
 mrpemu path/to/app.mrp --scale 2
+
+# Force a screen size for this run
+mrpemu path/to/app.mrp --resolution 320x480
 
 # Or straight from a source checkout
 cargo run --release -p mrpemu -- path/to/app.mrp

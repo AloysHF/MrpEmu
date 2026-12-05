@@ -43,8 +43,10 @@ layout as the [standalone emulator](Standalone-Emulator.md#optional-device-files
 ## Current Features
 
 - `.mrp` content loading
-- RGB565 video at 240×320 by default. A file or parent folder labeled
-  `240x400` or `320x480` selects that size. Labels can also use `×`.
+- RGB565 video at 240×320 by default; known package builds boot at their
+  original size through the shipped resolution database, and the
+  Resolution core option forces a size (applies after a reset). File and
+  folder names are never used to guess a resolution.
 - Content reset with the original screen geometry
 - RetroPad input mapped to the phone keypad
 
@@ -66,10 +68,16 @@ RetroPad input.
 
 ## Core Options
 
-Quick Menu → Core Options exposes **Audio Volume** (100 down to 0 in ten
-steps). The value applies immediately — no reset needed — and scales every
-decoded format (MIDI, WAV, MP3, AMR). The application's own volume command
-(`platEx` 1302) writes into the same control.
+Quick Menu → Core Options exposes:
+
+- **Audio Volume** (100 down to 0 in ten steps). Applies immediately — no
+  reset needed — and scales every decoded format (MIDI, WAV, MP3, AMR).
+  The application's own volume command (`platEx` 1302) writes into the
+  same control.
+- **Resolution** (`Auto` plus 240×320, 240×400, 320×480, 480×800, 320×240).
+  `Auto` keeps the package's resolution-database entry or the 240×320
+  default. Because applications cache the screen size at boot, an explicit
+  size takes effect after a content reset.
 
 ## Save States and Save Data
 

@@ -31,13 +31,20 @@ struct Args {
     /// Path to the `.mrp` application package to run.
     mrp_path: PathBuf,
 
-    /// Positive integer scale factor applied to the phone screen.
-    #[arg(long, default_value_t = 2, value_parser = clap::value_parser!(u32).range(1..))]
+    /// Positive integer window scale factor applied to the phone screen.
+    /// Defaults to 1 (native guest pixels).
+    #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..))]
     scale: u32,
 
     /// Directory with optional Mythroad system files and plugins.
     #[arg(long)]
     system_dir: Option<PathBuf>,
+
+    /// Simulated screen resolution: `auto` (the resolution database, or the
+    /// 240x320 default) or `WIDTHxHEIGHT` such as `320x480`. Overrides the
+    /// package's database entry for this run.
+    #[arg(long, default_value = "auto")]
+    resolution: ResolutionArg,
 
     /// Run without opening a window.
     #[arg(long)]
@@ -282,6 +289,41 @@ fn capture_screenshot(
     Ok(())
 }
 
+/// Command-line resolution value: `auto` or an explicit size.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ResolutionArg(Option<(u16, u16)>);
+
+impl std::str::FromStr for ResolutionArg {
+    type Err = String;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        parse_resolution_arg(value).map(Self)
+    }
+}
+
+/// Parses `auto` or `WIDTHxHEIGHT` (also accepting the multiplication sign).
+fn parse_resolution_arg(value: &str) -> Result<Option<(u16, u16)>, String> {
+    let value = value.trim();
+    if value.eq_ignore_ascii_case("auto") {
+        return Ok(None);
+    }
+    let normalized = value.replace(['×', 'x', 'X', '*'], " ");
+    let mut parts = normalized.split_whitespace();
+    let (Some(width), Some(height), None) = (parts.next(), parts.next(), parts.next()) else {
+        return Err(format!("expected `auto` or WIDTHxHEIGHT, got {value:?}"));
+    };
+    let width: u16 = width
+        .parse()
+        .map_err(|_| format!("bad width in {value:?}"))?;
+    let height: u16 = height
+        .parse()
+        .map_err(|_| format!("bad height in {value:?}"))?;
+    if width < 64 || height < 64 || width > 1024 || height > 1024 {
+        return Err(format!("resolution {value:?} is outside 64..=1024"));
+    }
+    Ok(Some((width, height)))
+}
+
 /// Runs the end-of-run work shared by every mode: snapshot writing and
 /// persistence flush.
 fn finish_run(machine: &mut MrpMachine, args: &Args) -> Result<()> {
@@ -323,6 +365,14 @@ fn main() -> Result<()> {
 
     let mut machine = MrpMachine::from_path(&args.mrp_path)
         .with_context(|| format!("failed to load {}", args.mrp_path.display()))?;
+    if let Some((width, height)) = args.resolution.0 {
+        machine.set_resolution(width, height);
+    }
+    log::info!(
+        "screen: {}x{}",
+        machine.screen().width(),
+        machine.screen().height()
+    );
     load_device_files(&mut machine, &args);
     if let Some(state_path) = &args.load_state {
         let data = std::fs::read(state_path)
@@ -460,13 +510,37 @@ mod tests {
         let args = Args::try_parse_from(["mrpemu", "game.mrp"]).unwrap();
 
         assert_eq!(args.mrp_path, PathBuf::from("game.mrp"));
-        assert_eq!(args.scale, 2);
+        assert_eq!(args.scale, 1);
         assert_eq!(args.frames, 60);
         assert_eq!(args.screenshot_frames, 200);
         assert_eq!(args.instruction_limit, HEADLESS_INSTRUCTION_BUDGET);
         assert!(!args.headless);
         assert!(!args.verbose);
         assert_eq!(args.volume, 100);
+        assert_eq!(args.resolution.0, None);
+        assert_eq!(
+            Args::try_parse_from(["mrpemu", "game.mrp", "--resolution", "320x480"])
+                .unwrap()
+                .resolution
+                .0,
+            Some((320, 480))
+        );
+        assert_eq!(
+            Args::try_parse_from(["mrpemu", "game.mrp", "--resolution", "240×400"])
+                .unwrap()
+                .resolution
+                .0,
+            Some((240, 400))
+        );
+        assert_eq!(
+            Args::try_parse_from(["mrpemu", "game.mrp", "--resolution", "AUTO"])
+                .unwrap()
+                .resolution
+                .0,
+            None
+        );
+        assert!(Args::try_parse_from(["mrpemu", "game.mrp", "--resolution", "wide"]).is_err());
+        assert!(Args::try_parse_from(["mrpemu", "game.mrp", "--resolution", "10x10"]).is_err());
         assert!(Args::try_parse_from(["mrpemu", "game.mrp", "--volume", "101"]).is_err());
         assert_eq!(
             Args::try_parse_from(["mrpemu", "game.mrp", "--volume", "35"])

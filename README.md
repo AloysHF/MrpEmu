@@ -41,9 +41,12 @@ MrpEmu uses the `mrpemu` command, crates and libretro core identifiers.
   members, with GBK text decoding
 - **Application execution** — MiniJ interpretation, an ARM/Thumb interpreter,
   and high-level implementations of phone services
-- **RGB565 framebuffer** — 240×320 by default, with 240×400 and 320×480
-  selected from resolution labels in content paths. Both frontends advance
-  the guest clock at 30 frames per second
+- **RGB565 framebuffer** — 240×320 by default. A shipped resolution
+  database maps known package builds (content checksum) to their original
+  screen size (240×400, 320×480, 480×800 and others), and an explicit
+  `--resolution` / Resolution core option overrides it. Package and folder
+  names never influence the screen size. Both frontends advance the guest
+  clock at 30 frames per second
 - **Feature-phone keypad model** — direction keys, OK, the left/right soft
   keys, and the number keys
 - **In-memory guest filesystem** — packaged and session-created files,

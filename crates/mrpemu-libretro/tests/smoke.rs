@@ -23,6 +23,7 @@ static SAVE_DIR: Mutex<Option<CString>> = Mutex::new(None);
 /// Core option values the fake frontend reports; tests flip them to drive
 /// option changes through the real FFI path.
 static CORE_OPTION_VOLUME: Mutex<Option<CString>> = Mutex::new(None);
+static CORE_OPTION_RESOLUTION: Mutex<Option<CString>> = Mutex::new(None);
 static CORE_OPTIONS_CHANGED: AtomicBool = AtomicBool::new(false);
 /// Audio sample counters recorded from `audio_sample_batch`.
 static AUDIO_NONZERO: AtomicUsize = AtomicUsize::new(0);
@@ -48,10 +49,18 @@ unsafe extern "C" fn environment(cmd: u32, data: *mut core::ffi::c_void) -> bool
     }
     if cmd == ENVIRONMENT_GET_VARIABLE && !data.is_null() {
         let variable = unsafe { &mut *data.cast::<RetroVariable>() };
-        if !variable.key.is_null()
-            && unsafe { CStr::from_ptr(variable.key) }.to_bytes() == b"mrpemu_volume"
-        {
-            if let Some(value) = CORE_OPTION_VOLUME.lock().unwrap().as_ref() {
+        let key = if variable.key.is_null() {
+            &[][..]
+        } else {
+            unsafe { CStr::from_ptr(variable.key) }.to_bytes()
+        };
+        let slot = match key {
+            b"mrpemu_volume" => Some(&CORE_OPTION_VOLUME),
+            b"mrpemu_resolution" => Some(&CORE_OPTION_RESOLUTION),
+            _ => None,
+        };
+        if let Some(slot) = slot {
+            if let Some(value) = slot.lock().unwrap().as_ref() {
                 *variable = RetroVariable {
                     key: variable.key,
                     value: value.as_ptr().cast_mut(),
@@ -189,7 +198,11 @@ fn libretro_smoke() {
         std::fs::create_dir_all(&save_root).expect("create save root");
         for path in &paths {
             let name = path.file_name().unwrap().to_string_lossy();
-            let height = if name.contains("240x400") { 400 } else { 320 };
+            // Expected geometry comes from the resolution database (the core
+            // side), never from the file name.
+            let package = std::fs::read(path).expect("read package");
+            let (width, height) = mrpemu_core::resolution_db::resolution_for_package(&package)
+                .unwrap_or(mrpemu_core::resolution_db::DEFAULT_RESOLUTION);
             // One persistence directory per content, like a frontend's
             // per-game saves layout.
             let content_save_dir = save_root.join(name.as_ref());
@@ -222,9 +235,12 @@ fn libretro_smoke() {
                     },
                 };
                 mrpemu::retro_get_system_av_info(&mut av);
-                assert_eq!(av.geometry.base_width, 240);
-                assert_eq!(av.geometry.base_height, height);
-                assert_eq!(av.geometry.aspect_ratio, 240.0 / height as f32);
+                assert_eq!(av.geometry.base_width, u32::from(width));
+                assert_eq!(av.geometry.base_height, u32::from(height));
+                assert_eq!(
+                    av.geometry.aspect_ratio,
+                    f32::from(width) / f32::from(height)
+                );
                 assert!(av.timing.fps > 0.0);
             }
             VIDEO_VISIBLE.store(false, Ordering::Relaxed);
@@ -235,11 +251,11 @@ fn libretro_smoke() {
                     break;
                 }
             }
-            assert_eq!(VIDEO_WIDTH.load(Ordering::Relaxed), 240);
-            assert_eq!(VIDEO_HEIGHT.load(Ordering::Relaxed), height);
-            assert_eq!(VIDEO_PITCH.load(Ordering::Relaxed), 480);
+            assert_eq!(VIDEO_WIDTH.load(Ordering::Relaxed), u32::from(width));
+            assert_eq!(VIDEO_HEIGHT.load(Ordering::Relaxed), u32::from(height));
+            assert_eq!(VIDEO_PITCH.load(Ordering::Relaxed), usize::from(width) * 2);
             if VIDEO_VISIBLE.load(Ordering::Relaxed) {
-                eprintln!("content [240x{height}] {name}");
+                eprintln!("content [{width}x{height}] {name}");
             } else {
                 failures.push(name.clone());
             }
@@ -363,6 +379,116 @@ fn audio_volume_core_option() {
             "the audio pipeline keeps running after restore"
         );
 
+        mrpemu::retro_unload_game();
+        mrpemu::retro_deinit();
+    }
+}
+
+/// Resolution through the real FFI path: a 320x480 build listed in the
+/// database boots at 320x480 with the default `Auto` option; an explicit
+/// `240x320` option takes effect on the next reset; switching back to
+/// `Auto` restores the database size.
+#[test]
+#[ignore = "requires the local reference corpus under tmp/mrp_game"]
+fn resolution_database_and_core_option() {
+    let _serial = TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let root = std::env::var_os("MRPEMU_CORPUS_ROOT")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("../../tmp/mrp_game/热门游戏"));
+    let directory = root
+        .parent()
+        .unwrap_or(root.as_path())
+        .join("320×480分辨率游戏（无中文明命名）");
+    // Pick a build the shipped database actually knows about (the corpus
+    // nests packages in subdirectories, so walk recursively).
+    let mut game = None;
+    let mut checked = 0;
+    let mut directories = vec![directory.clone()];
+    while let Some(directory) = directories.pop() {
+        for entry in std::fs::read_dir(&directory).expect("320x480 corpus directory") {
+            let path = entry.expect("corpus entry").path();
+            if path.is_dir() {
+                directories.push(path);
+                continue;
+            }
+            if path.extension().is_none_or(|ext| ext != "mrp") {
+                continue;
+            }
+            checked += 1;
+            let bytes = std::fs::read(&path).expect("read candidate");
+            if mrpemu_core::resolution_db::resolution_for_package(&bytes) == Some((320, 480)) {
+                game = Some(path);
+                break;
+            }
+            if checked >= 200 {
+                break;
+            }
+        }
+        if game.is_some() || checked >= 200 {
+            break;
+        }
+    }
+    let game = game.expect("corpus must contain a database-listed 320x480 build");
+
+    unsafe {
+        mrpemu::retro_set_environment(Some(environment));
+        mrpemu::retro_set_video_refresh(Some(video_refresh));
+        mrpemu::retro_set_audio_sample_batch(Some(audio_sample_batch));
+        mrpemu::retro_set_input_poll(Some(input_poll));
+        mrpemu::retro_set_input_state(Some(input_state));
+        mrpemu::retro_init();
+        mrpemu::retro_set_controller_port_device(0, 1);
+
+        let c_path = CString::new(game.to_string_lossy().as_ref()).expect("cstring");
+        let info = GameInfo {
+            path: c_path.as_ptr(),
+            data: core::ptr::null(),
+            size: 0,
+            meta: core::ptr::null(),
+        };
+        assert!(mrpemu::retro_load_game(&info), "must load the title");
+
+        let geometry = || {
+            let mut av = SystemAvInfo {
+                geometry: GameGeometry {
+                    base_width: 0,
+                    base_height: 0,
+                    max_width: 0,
+                    max_height: 0,
+                    aspect_ratio: 0.0,
+                },
+                timing: SystemTiming {
+                    fps: 0.0,
+                    sample_rate: 0.0,
+                },
+            };
+            mrpemu::retro_get_system_av_info(&mut av);
+            (av.geometry.base_width, av.geometry.base_height)
+        };
+
+        assert_eq!(geometry(), (320, 480), "database entry applies with Auto");
+
+        // Explicit override takes effect after a reset.
+        *CORE_OPTION_RESOLUTION.lock().unwrap() = Some(CString::new("240x320").unwrap());
+        CORE_OPTIONS_CHANGED.store(true, Ordering::Relaxed);
+        mrpemu::retro_run();
+        mrpemu::retro_reset();
+        assert_eq!(
+            geometry(),
+            (240, 320),
+            "explicit option overrides the database"
+        );
+
+        // Back to Auto: the database entry wins again.
+        *CORE_OPTION_RESOLUTION.lock().unwrap() = Some(CString::new("Auto").unwrap());
+        CORE_OPTIONS_CHANGED.store(true, Ordering::Relaxed);
+        mrpemu::retro_run();
+        mrpemu::retro_reset();
+        assert_eq!(geometry(), (320, 480), "Auto restores the database size");
+
+        *CORE_OPTION_RESOLUTION.lock().unwrap() = None;
         mrpemu::retro_unload_game();
         mrpemu::retro_deinit();
     }
