@@ -102,8 +102,6 @@ and after every successful Nightly Build. The workflow fetches the pinned
 EmulatorJS runtime, downloads the `mrpemu-emulatorjs.zip` asset from this
 rolling release, copies `site/` to the repository root (so `docs/images` stays
 reachable) and refuses to deploy when the WASM core bundle is incomplete.
-The gallery manifest is checked in and regenerated with
-`python scripts/generate-site-data.py` after editing the compatibility table.
 
 ## Troubleshooting
 

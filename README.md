@@ -189,11 +189,6 @@ criteria and the captured 105-title hot-game table with screenshots.
 The project website mirrors that table as a filterable gallery at
 <https://AloysHF.github.io/MrpEmu/#gallery>.
 
-To regenerate the site's compatibility manifest after editing the table, run
-`python scripts/generate-site-data.py`. The generated
-`site/js/compat-data.js` is checked in so the gallery also works from a local
-checkout.
-
 ## Documentation
 
 - [Architecture](docs/architecture.md)
