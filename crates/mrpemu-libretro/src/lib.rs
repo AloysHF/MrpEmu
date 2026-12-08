@@ -3,6 +3,15 @@
 //! Presents an RGB565 phone screen. RetroPad buttons drive the guest keypad,
 //! and the frontend pointer drives a single touch on the screen.
 
+#[cfg(feature = "libnx")]
+mod newlib;
+mod switch_dirent;
+#[cfg(all(
+    feature = "libnx",
+    not(all(target_arch = "aarch64", target_os = "linux"))
+))]
+compile_error!("the libnx feature is only for the Switch build (aarch64-unknown-linux-gnu, see .gitlab-ci.yml)");
+
 pub mod ffi;
 mod options;
 
