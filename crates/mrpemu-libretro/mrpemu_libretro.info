@@ -1,5 +1,5 @@
 # Software Information
-display_name = "MRP (MrpEmu)"
+display_name = "Sky-mobi - Mythroad MRP (MrpEmu)"
 authors = "MrpEmu contributors"
 supported_extensions = "mrp"
 corename = "mrpemu"
@@ -9,7 +9,7 @@ permissions = ""
 display_version = "0.1.0"
 
 # Hardware Information
-manufacturer = "Sky-mobi / MTK feature phones"
+manufacturer = "Sky-mobi"
 systemname = "Sky MRP (Mythroad)"
 systemid = "mrp"
 
