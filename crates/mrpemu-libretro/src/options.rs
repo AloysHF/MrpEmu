@@ -5,7 +5,7 @@ use std::ffi::{CStr, CString};
 use std::ptr;
 
 use crate::ffi::{
-    EnvironmentCallback, RetroVariable, ENVIRONMENT_GET_VARIABLE, ENVIRONMENT_SET_CORE_OPTIONS,
+    EnvironmentCallback, RetroVariable, ENVIRONMENT_GET_VARIABLE, ENVIRONMENT_SET_VARIABLES,
 };
 
 pub const OPTION_VOLUME: &CStr = c"mrpemu_volume";
@@ -61,11 +61,15 @@ fn option_variables() -> [RetroVariable; 4] {
 }
 
 /// Registers the option definitions with the frontend.
+///
+/// Uses the legacy `RETRO_ENVIRONMENT_SET_VARIABLES` interface, which every
+/// libretro frontend supports; the payload below is already in its
+/// "Description; value|value" form, default first.
 pub fn set_core_options(callback: EnvironmentCallback) -> bool {
     let variables = option_variables();
     crate::call_environment(
         callback,
-        ENVIRONMENT_SET_CORE_OPTIONS,
+        ENVIRONMENT_SET_VARIABLES,
         variables.as_ptr().cast_mut().cast(),
     )
 }
@@ -153,6 +157,8 @@ fn parse_resolution(value: &str) -> Option<(u16, u16)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::ffi::c_void;
+    use std::sync::Mutex;
 
     fn options(values: &'static [(&'static CStr, &'static str)]) -> CoreOptions {
         read_core_options_with(|key| {
@@ -210,5 +216,67 @@ mod tests {
     fn out_of_range_volume_clamps() {
         assert_eq!(options(&[(OPTION_VOLUME, "250")]).volume, 100);
         assert_eq!(options(&[(OPTION_VOLUME, "abc")]).volume, 100);
+    }
+
+    type Captured = Option<(u32, Vec<(String, String)>)>;
+
+    static CAPTURED: Mutex<Captured> = Mutex::new(None);
+
+    unsafe extern "C" fn capture_environment(command: u32, data: *mut c_void) -> bool {
+        let mut entries = Vec::new();
+        if command == ENVIRONMENT_SET_VARIABLES && !data.is_null() {
+            let mut variable = data.cast::<RetroVariable>();
+            while !(*variable).key.is_null() {
+                let key = CStr::from_ptr((*variable).key)
+                    .to_string_lossy()
+                    .into_owned();
+                let value = if (*variable).value.is_null() {
+                    String::new()
+                } else {
+                    CStr::from_ptr((*variable).value)
+                        .to_string_lossy()
+                        .into_owned()
+                };
+                entries.push((key, value));
+                variable = variable.add(1);
+            }
+        }
+        *CAPTURED
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some((command, entries));
+        true
+    }
+
+    #[test]
+    fn registers_options_through_legacy_set_variables() {
+        assert!(set_core_options(Some(capture_environment)));
+
+        let captured = CAPTURED
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take()
+            .expect("registration must call the frontend");
+        assert_eq!(
+            captured.0, 16,
+            "must use legacy SET_VARIABLES; #49 is GET_FASTFORWARDING, not SET_CORE_OPTIONS"
+        );
+
+        let keys: Vec<&str> = captured.1.iter().map(|(key, _)| key.as_str()).collect();
+        assert_eq!(
+            keys,
+            [
+                "mrpemu_volume",
+                "mrpemu_resolution",
+                "mrpemu_virtual_keypad"
+            ]
+        );
+        assert_eq!(
+            captured.1[2]
+                .1
+                .split_once(';')
+                .map(|(_, values)| values.trim()),
+            Some("disabled|enabled"),
+            "legacy format is 'Description; value|value' with the default first"
+        );
     }
 }
