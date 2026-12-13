@@ -10,6 +10,7 @@ use crate::ffi::{
 
 pub const OPTION_VOLUME: &CStr = c"mrpemu_volume";
 pub const OPTION_RESOLUTION: &CStr = c"mrpemu_resolution";
+pub const OPTION_VIRTUAL_KEYPAD: &CStr = c"mrpemu_virtual_keypad";
 
 /// A parsed snapshot of the core options the frontend reports.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,6 +19,8 @@ pub struct CoreOptions {
     /// Explicit simulated screen size; `None` keeps the package's resolution
     /// database entry (or the 240x320 default).
     pub resolution: Option<(u16, u16)>,
+    /// Whether the core draws its own phone keypad below the guest screen.
+    pub virtual_keypad: bool,
 }
 
 impl Default for CoreOptions {
@@ -25,11 +28,12 @@ impl Default for CoreOptions {
         Self {
             volume: 100,
             resolution: None,
+            virtual_keypad: false,
         }
     }
 }
 
-fn option_variables() -> [RetroVariable; 3] {
+fn option_variables() -> [RetroVariable; 4] {
     [
         RetroVariable {
             key: OPTION_VOLUME.as_ptr(),
@@ -40,6 +44,12 @@ fn option_variables() -> [RetroVariable; 3] {
         RetroVariable {
             key: OPTION_RESOLUTION.as_ptr(),
             value: c"Resolution; Auto|240x320|240x400|320x480|480x800|320x240"
+                .as_ptr()
+                .cast_mut(),
+        },
+        RetroVariable {
+            key: OPTION_VIRTUAL_KEYPAD.as_ptr(),
+            value: c"Virtual Phone Keypad; disabled|enabled"
                 .as_ptr()
                 .cast_mut(),
         },
@@ -115,6 +125,9 @@ fn read_core_options_with(mut get: impl FnMut(&CStr) -> Option<String>) -> CoreO
     if let Some(resolution) = get(OPTION_RESOLUTION) {
         options.resolution = parse_resolution(&resolution);
     }
+    if let Some(keypad) = get(OPTION_VIRTUAL_KEYPAD) {
+        options.virtual_keypad = keypad.trim().eq_ignore_ascii_case("enabled");
+    }
     options
 }
 
@@ -155,6 +168,7 @@ mod tests {
         let parsed = options(&[]);
         assert_eq!(parsed.volume, 100);
         assert_eq!(parsed.resolution, None, "Auto is the default");
+        assert!(!parsed.virtual_keypad, "keypad is disabled by default");
     }
 
     #[test]
@@ -162,6 +176,14 @@ mod tests {
         let parsed = options(&[(OPTION_VOLUME, "40"), (OPTION_RESOLUTION, "320x480")]);
         assert_eq!(parsed.volume, 40);
         assert_eq!(parsed.resolution, Some((320, 480)));
+    }
+
+    #[test]
+    fn reads_the_virtual_keypad_option() {
+        assert!(options(&[(OPTION_VIRTUAL_KEYPAD, "enabled")]).virtual_keypad);
+        assert!(!options(&[(OPTION_VIRTUAL_KEYPAD, "disabled")]).virtual_keypad);
+        assert!(options(&[(OPTION_VIRTUAL_KEYPAD, "ENABLED")]).virtual_keypad);
+        assert!(!options(&[(OPTION_VIRTUAL_KEYPAD, "garbage")]).virtual_keypad);
     }
 
     #[test]

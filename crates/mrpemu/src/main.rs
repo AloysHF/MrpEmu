@@ -18,6 +18,7 @@ mod audio;
 use mrpemu_core::cfunction::{reset_instruction_counter, set_instruction_budget};
 use mrpemu_core::emulator::FRAME_RATE;
 use mrpemu_core::save_state;
+use mrpemu_core::virtual_keypad::{self, KeypadHold, Layout};
 use mrpemu_core::{MrpKey, MrpMachine};
 
 /// Guest instruction budget shared by boot and all headless frames. Matches
@@ -91,6 +92,10 @@ struct Args {
     /// Headless and screenshot runs only.
     #[arg(long)]
     press: Vec<String>,
+
+    /// Show an interactive phone keypad below the game screen.
+    #[arg(long)]
+    virtual_keypad: bool,
 
     /// Enable debug logging.
     #[arg(short, long)]
@@ -171,6 +176,8 @@ const KEY_MAP: &[(Key, MrpKey)] = &[
     (Key::Key7, MrpKey::Num7),
     (Key::Key8, MrpKey::Num8),
     (Key::Key9, MrpKey::Num9),
+    (Key::NumPadAsterisk, MrpKey::Star),
+    (Key::NumPadSlash, MrpKey::Pound),
 ];
 
 #[derive(Clone, Default)]
@@ -264,6 +271,7 @@ fn capture_screenshot(
     frames: u32,
     path: &Path,
     package: &Path,
+    virtual_keypad: bool,
 ) -> Result<()> {
     run_scripted_frames(machine, presses, frames, package)?;
 
@@ -279,11 +287,24 @@ fn capture_screenshot(
     let nonzero = pixels.iter().filter(|&&pixel| pixel != 0).count();
     log::info!("frame nonzero={nonzero} colors={}", colors.len());
 
-    let rgb: Vec<u8> = pixels
+    // When the keypad is enabled, extend the frame downward with the dock so
+    // the screenshot shows the same image a user sees in the window.
+    let canvas_height = if virtual_keypad {
+        Layout::canvas_height(width, height)
+    } else {
+        height
+    };
+    let mut frame = vec![0u16; (width as usize) * (canvas_height as usize)];
+    frame[..(width as usize) * (height as usize)].copy_from_slice(pixels);
+    if virtual_keypad {
+        virtual_keypad::draw(&mut frame, width, canvas_height, height, None);
+    }
+
+    let rgb: Vec<u8> = frame
         .iter()
         .flat_map(|&pixel| rgb565_to_rgb8(pixel))
         .collect();
-    image::save_buffer(path, &rgb, width, height, image::ColorType::Rgb8)
+    image::save_buffer(path, &rgb, width, canvas_height, image::ColorType::Rgb8)
         .with_context(|| format!("failed to save screenshot: {}", path.display()))?;
     log::info!("Screenshot saved to: {}", path.display());
     Ok(())
@@ -404,6 +425,7 @@ fn main() -> Result<()> {
             args.screenshot_frames,
             path,
             &args.mrp_path,
+            args.virtual_keypad,
         )?;
         return finish_run(&mut machine, &args);
     }
@@ -430,21 +452,29 @@ fn main() -> Result<()> {
         usize::from(machine.screen().width()),
         usize::from(machine.screen().height()),
     );
+    let canvas_height = if args.virtual_keypad {
+        Layout::canvas_height(
+            u32::from(machine.screen().width()),
+            u32::from(machine.screen().height()),
+        ) as usize
+    } else {
+        height
+    };
     let scale = args.scale as usize;
     let mut window = Window::new(
         &format!("MrpEmu — {}", machine.header().display_name),
         width * scale,
-        height * scale,
+        canvas_height * scale,
         WindowOptions::default(),
     )
     .context("failed to open window")?;
     window.set_target_fps(FRAME_RATE as usize);
     let window_text = WindowText::default();
     window.set_input_callback(Box::new(window_text.clone()));
-    let mut buffer = vec![0; width * height];
+    let mut buffer = vec![0; width * canvas_height];
     let frame_duration = Duration::from_secs_f64(1.0 / FRAME_RATE);
     let mut elapsed = Duration::ZERO;
-    let mut touch_position = (0, 0);
+    let mut keypad_hold = KeypadHold::default();
 
     while window.is_open() {
         let editing = machine.is_editing();
@@ -472,17 +502,39 @@ fn main() -> Result<()> {
                 machine.input_mut().release(*guest);
             }
         }
-        if let Some((x, y)) = window.get_unscaled_mouse_pos(MouseMode::Clamp) {
-            touch_position = (
-                (x as usize / scale).min(width - 1) as u16,
-                (y as usize / scale).min(height - 1) as u16,
-            );
+
+        // The pointer drives either the on-screen keypad (below the guest
+        // screen) or a guest touch (over it), never both in one frame.
+        let mouse = window.get_unscaled_mouse_pos(MouseMode::Clamp);
+        let down = window.is_active() && window.get_mouse_down(MouseButton::Left);
+        if let Some((x, y)) = mouse {
+            let canvas_x = (x as usize / scale).min(width - 1);
+            let canvas_y = (y as usize / scale).min(canvas_height - 1);
+            if args.virtual_keypad && canvas_y >= height {
+                let layout = Layout::new(
+                    u32::from(machine.screen().width()),
+                    u32::from(machine.screen().height()),
+                );
+                let key = layout
+                    .button_at(canvas_x as i32, canvas_y as i32)
+                    .map(|button| button.key);
+                keypad_hold.set(if down { key } else { None });
+                // Clicks in the dock, including the gaps between buttons, are
+                // keypad input and never leak through as guest touches.
+                machine.input_mut().release_touch();
+            } else {
+                keypad_hold.clear();
+                let touch_x = canvas_x as u16;
+                let touch_y = (canvas_y as u16).min(machine.screen().height() - 1);
+                machine.input_mut().set_touch(touch_x, touch_y, down);
+            }
+        } else {
+            keypad_hold.clear();
+            machine.input_mut().release_touch();
         }
-        machine.input_mut().set_touch(
-            touch_position.0,
-            touch_position.1,
-            window.is_active() && window.get_mouse_down(MouseButton::Left),
-        );
+        if let Some(key) = keypad_hold.held() {
+            machine.input_mut().press(key);
+        }
 
         machine.run_frame_at(elapsed);
         elapsed += frame_duration;
@@ -490,11 +542,22 @@ fn main() -> Result<()> {
             anyhow::bail!("failed to start {}: {error}", args.mrp_path.display());
         }
 
-        for (output, &pixel) in buffer.iter_mut().zip(machine.screen().pixels()) {
+        buffer[..width * height].copy_from_slice(machine.screen().pixels());
+        if args.virtual_keypad {
+            virtual_keypad::draw(
+                &mut buffer,
+                u32::from(machine.screen().width()),
+                canvas_height as u32,
+                u32::from(machine.screen().height()),
+                keypad_hold.held(),
+            );
+        }
+        let mut rgba = vec![0u32; width * canvas_height];
+        for (output, &pixel) in rgba.iter_mut().zip(buffer.iter()) {
             *output = rgb565_to_0rgb(pixel);
         }
         window
-            .update_with_buffer(&buffer, width, height)
+            .update_with_buffer(&rgba, width, canvas_height)
             .context("failed to present frame")?;
     }
 
@@ -516,6 +579,7 @@ mod tests {
         assert_eq!(args.instruction_limit, HEADLESS_INSTRUCTION_BUDGET);
         assert!(!args.headless);
         assert!(!args.verbose);
+        assert!(!args.virtual_keypad);
         assert_eq!(args.volume, 100);
         assert_eq!(args.resolution.0, None);
         assert_eq!(
@@ -571,10 +635,12 @@ mod tests {
             "--instruction-limit",
             "0",
             "-v",
+            "--virtual-keypad",
         ])
         .unwrap();
 
         assert!(args.headless);
+        assert!(args.virtual_keypad);
         assert_eq!(args.screenshot, Some(PathBuf::from("shot.png")));
         assert_eq!(args.screenshot_frames, 200);
         assert_eq!(args.instruction_limit, 0);

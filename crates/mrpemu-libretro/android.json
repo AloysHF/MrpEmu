@@ -13,7 +13,8 @@
   "save_state_format": 0,
   "firmware": [],
   "input": {
-    "preset": "dpad-abcd-select"
+    "preset": "dpad-abcd-select",
+    "self_drawn_controls_option": "mrpemu_virtual_keypad"
   },
   "video": {
     "orientation": "portrait",
