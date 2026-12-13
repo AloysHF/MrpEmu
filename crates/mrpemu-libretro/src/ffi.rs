@@ -7,13 +7,14 @@ pub const REGION_NTSC: u32 = 0;
 
 pub const ENVIRONMENT_GET_SYSTEM_DIRECTORY: u32 = 9;
 pub const ENVIRONMENT_GET_VARIABLE: u32 = 15;
-pub const ENVIRONMENT_SET_VARIABLE: u32 = 16;
+pub const ENVIRONMENT_SET_VARIABLES: u32 = 16;
 pub const ENVIRONMENT_GET_VARIABLE_UPDATE: u32 = 17;
-pub const ENVIRONMENT_SET_CORE_OPTIONS: u32 = 49;
+pub const ENVIRONMENT_SET_CORE_OPTIONS: u32 = 53;
 pub const ENVIRONMENT_GET_SAVE_DIRECTORY: u32 = 31;
 pub const ENVIRONMENT_SET_PIXEL_FORMAT: u32 = 10;
 pub const ENVIRONMENT_SET_INPUT_DESCRIPTORS: u32 = 11;
 pub const ENVIRONMENT_SET_SUPPORT_NO_GAME: u32 = 18;
+pub const ENVIRONMENT_SET_GEOMETRY: u32 = 37;
 #[cfg(not(target_os = "emscripten"))]
 pub const ENVIRONMENT_GET_LOG_INTERFACE: u32 = 27;
 
@@ -38,7 +39,7 @@ pub const JOYPAD_RIGHT: u32 = 7;
 pub const JOYPAD_A: u32 = 8;
 pub const JOYPAD_X: u32 = 9;
 
-/// `RETRO_ENVIRONMENT_GET_VARIABLE` / `RETRO_ENVIRONMENT_SET_CORE_OPTIONS`
+/// `RETRO_ENVIRONMENT_GET_VARIABLE` / `RETRO_ENVIRONMENT_SET_VARIABLES`
 /// payload: the core fills `key` (for reads, pointing at core-owned text);
 /// the frontend points `value` at its own storage on read.
 #[repr(C)]

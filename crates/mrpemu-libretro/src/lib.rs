@@ -31,13 +31,14 @@ use ffi::*;
 use mrpemu_core::audio::AudioPlayer;
 use mrpemu_core::emulator::FRAME_RATE;
 use mrpemu_core::save_state;
+use mrpemu_core::virtual_keypad::{self, KeypadHold, Layout};
 use mrpemu_core::{MrpKey, MrpMachine};
 
 const AUDIO_SAMPLE_RATE: u32 = 48_000;
 const AUDIO_FRAMES_PER_RUN: usize = AUDIO_SAMPLE_RATE as usize / FRAME_RATE as usize;
 const _: () = assert!(AUDIO_FRAMES_PER_RUN as f64 * FRAME_RATE == AUDIO_SAMPLE_RATE as f64);
 
-#[derive(Default)]
+#[derive(Clone, Copy, Default)]
 struct Callbacks {
     environment: EnvironmentCallback,
     video_refresh: VideoRefreshCallback,
@@ -55,6 +56,15 @@ struct Core {
     /// Raw bytes of the loaded package, kept so `retro_reset` can reload it.
     content: Vec<u8>,
     elapsed: Duration,
+    /// Whether the core draws its own keypad below the guest screen.
+    virtual_keypad: bool,
+    /// Pointer key currently held on the keypad.
+    keypad: KeypadHold,
+    /// RGB565 frame that hosts the guest screen plus the keypad dock.
+    video_frame: Vec<u16>,
+    /// Last presented size reported to the frontend, so a live keypad toggle
+    /// can notify it of the new geometry.
+    presented: (u32, u32),
 }
 
 impl Core {
@@ -64,6 +74,7 @@ impl Core {
         self.audio = Some(audio);
         self.emulator = Some(emulator);
         self.elapsed = Duration::ZERO;
+        self.presented = (0, 0);
     }
 }
 
@@ -98,6 +109,10 @@ static CORE: Mutex<SendCore> = Mutex::new(SendCore(Core {
     audio: None,
     content: Vec::new(),
     elapsed: Duration::ZERO,
+    virtual_keypad: false,
+    keypad: KeypadHold::new(),
+    video_frame: Vec::new(),
+    presented: (0, 0),
 }));
 
 fn core() -> MutexGuard<'static, SendCore> {
@@ -335,13 +350,14 @@ pub unsafe extern "C" fn retro_get_system_av_info(info: *mut SystemAvInfo) {
                 mrpemu_core::display::DEFAULT_WIDTH,
                 mrpemu_core::display::DEFAULT_HEIGHT,
             ));
+        let height = presented_height(width, height, core.virtual_keypad);
         *info = SystemAvInfo {
             geometry: GameGeometry {
                 base_width: u32::from(width),
-                base_height: u32::from(height),
+                base_height: height,
                 max_width: u32::from(width),
-                max_height: u32::from(height),
-                aspect_ratio: f32::from(width) / f32::from(height),
+                max_height: height,
+                aspect_ratio: f32::from(width) / height as f32,
             },
             timing: SystemTiming {
                 fps: FRAME_RATE,
@@ -349,6 +365,36 @@ pub unsafe extern "C" fn retro_get_system_av_info(info: *mut SystemAvInfo) {
             },
         };
     });
+}
+
+/// The height the core presents, including the keypad dock when enabled.
+fn presented_height(width: u16, height: u16, virtual_keypad: bool) -> u32 {
+    if virtual_keypad {
+        Layout::canvas_height(u32::from(width), u32::from(height))
+    } else {
+        u32::from(height)
+    }
+}
+
+/// Report a changed presented size (from a live keypad toggle) so the
+/// frontend resizes the viewport instead of stretching the previous one.
+fn notify_display_geometry(environment: EnvironmentCallback, width: u32, height: u32) {
+    let geometry = GameGeometry {
+        base_width: width,
+        base_height: height,
+        max_width: width,
+        max_height: height,
+        aspect_ratio: width as f32 / height as f32,
+    };
+    if call_environment(
+        environment,
+        ENVIRONMENT_SET_GEOMETRY,
+        &geometry as *const _ as *mut c_void,
+    ) {
+        log::info!("Frontend accepted display geometry {width}x{height}");
+    } else {
+        log::warn!("Frontend did not accept display geometry {width}x{height}");
+    }
 }
 
 #[no_mangle]
@@ -374,6 +420,8 @@ pub extern "C" fn retro_reset() {
                     emulator.set_resolution(width, height);
                 }
                 *emulator.vfs_mut() = files;
+                core.virtual_keypad = applied.virtual_keypad;
+                core.keypad.clear();
                 core.set_emulator(emulator);
                 if let Some(emulator) = core.emulator.as_mut() {
                     emulator.set_volume(applied.volume);
@@ -388,14 +436,10 @@ pub extern "C" fn retro_reset() {
 pub extern "C" fn retro_run() {
     guard((), || {
         let mut core = core();
-        let Core {
-            callbacks,
-            emulator,
-            audio,
-            elapsed,
-            ..
-        } = &mut core.0;
-        let Some(emulator) = emulator.as_mut() else {
+        // Snapshot the callback set (all function pointers) before taking the
+        // emulator, so the rest of the frame can use both freely.
+        let callbacks = core.0.callbacks;
+        let Some(mut emulator) = core.0.emulator.take() else {
             return;
         };
 
@@ -423,33 +467,80 @@ pub extern "C" fn retro_run() {
                     target.1
                 );
             }
-            log::info!("core options applied: volume={}", applied.volume);
+            core.0.virtual_keypad = applied.virtual_keypad;
+            if !core.0.virtual_keypad {
+                core.0.keypad.clear();
+            }
+            log::info!(
+                "core options applied: volume={} virtual_keypad={}",
+                applied.volume,
+                applied.virtual_keypad
+            );
         }
 
-        update_input(emulator, |device, id| {
-            callbacks
-                .input_state
-                .map_or(0, |callback| unsafe { callback(0, device, 0, id) })
-        });
+        let virtual_keypad = core.0.virtual_keypad;
+        update_input(
+            &mut emulator,
+            virtual_keypad,
+            &mut core.0.keypad,
+            |device, id| {
+                callbacks
+                    .input_state
+                    .map_or(0, |callback| unsafe { callback(0, device, 0, id) })
+            },
+        );
 
-        emulator.run_frame_at(*elapsed);
-        *elapsed += Duration::from_secs_f64(1.0 / FRAME_RATE);
+        emulator.run_frame_at(core.0.elapsed);
+        core.0.elapsed += Duration::from_secs_f64(1.0 / FRAME_RATE);
 
         let screen = emulator.screen();
+        let width = u32::from(screen.width());
+        let height = u32::from(screen.height());
+        let presented_height = presented_height(screen.width(), screen.height(), virtual_keypad);
+        if core.0.presented != (width, presented_height) {
+            core.0.presented = (width, presented_height);
+            notify_display_geometry(environment, width, presented_height);
+        }
         if let Some(video_refresh) = callbacks.video_refresh {
-            unsafe {
-                video_refresh(
-                    screen.pixels().as_ptr().cast(),
-                    u32::from(screen.width()),
-                    u32::from(screen.height()),
-                    usize::from(screen.width()) * 2,
+            if virtual_keypad {
+                // Host the guest screen plus the dock in one RGB565 frame so
+                // the keypad sits below the game, not over it.
+                core.0
+                    .video_frame
+                    .resize((width * presented_height) as usize, 0);
+                core.0.video_frame[..(width * height) as usize].copy_from_slice(screen.pixels());
+                let held = core.0.keypad.held();
+                virtual_keypad::draw(
+                    &mut core.0.video_frame,
+                    width,
+                    presented_height,
+                    height,
+                    held,
                 );
+                unsafe {
+                    video_refresh(
+                        core.0.video_frame.as_ptr().cast(),
+                        width,
+                        presented_height,
+                        (width * 2) as usize,
+                    );
+                }
+            } else {
+                unsafe {
+                    video_refresh(
+                        screen.pixels().as_ptr().cast(),
+                        width,
+                        height,
+                        (width * 2) as usize,
+                    );
+                }
             }
         }
 
-        let audio = audio.clone();
+        let audio = core.0.audio.clone();
         let batch = callbacks.audio_sample_batch;
         let sample = callbacks.audio_sample;
+        core.0.emulator = Some(emulator);
         drop(core);
 
         if let Some(audio) = audio {
@@ -458,7 +549,12 @@ pub extern "C" fn retro_run() {
     });
 }
 
-fn update_input(emulator: &mut MrpMachine, read: impl Fn(u32, u32) -> i16) {
+fn update_input(
+    emulator: &mut MrpMachine,
+    virtual_keypad: bool,
+    keypad: &mut KeypadHold,
+    read: impl Fn(u32, u32) -> i16,
+) {
     for &(id, key, _) in JOYPAD_MAP {
         if read(DEVICE_JOYPAD, id) != 0 {
             emulator.input_mut().press(key);
@@ -469,11 +565,44 @@ fn update_input(emulator: &mut MrpMachine, read: impl Fn(u32, u32) -> i16) {
 
     let x = read(DEVICE_POINTER, POINTER_X);
     let y = read(DEVICE_POINTER, POINTER_Y);
-    if read(DEVICE_POINTER, POINTER_PRESSED) != 0 && x != i16::MIN && y != i16::MIN {
-        let screen = emulator.screen();
-        let x = pointer_to_pixel(x, screen.width());
-        let y = pointer_to_pixel(y, screen.height());
-        emulator.input_mut().set_touch(x, y, true);
+    let pressed = read(DEVICE_POINTER, POINTER_PRESSED) != 0;
+    if x == i16::MIN || y == i16::MIN {
+        // No pointer event this frame: drop any keypad hold and lift touch.
+        keypad.clear();
+        emulator.input_mut().release_touch();
+        return;
+    }
+
+    let screen = emulator.screen();
+    let width = screen.width();
+    let height = screen.height();
+    if virtual_keypad {
+        // The pointer maps to the presented frame: the guest screen plus the
+        // keypad dock below it. Normalise against the full canvas, then decide
+        // whether it lands on the keypad or the guest screen.
+        let canvas_height = presented_height(width, height, true);
+        let canvas_x = pointer_to_pixel(x, width);
+        let canvas_y = pointer_to_pixel(y, canvas_height as u16);
+        if canvas_y >= height {
+            let layout = Layout::new(u32::from(width), u32::from(height));
+            let key = layout
+                .button_at(i32::from(canvas_x), i32::from(canvas_y))
+                .map(|button| button.key);
+            keypad.set(if pressed { key } else { None });
+            if let Some(key) = keypad.held() {
+                emulator.input_mut().press(key);
+            }
+            // Clicks in the dock, including gaps, never leak as guest touches.
+            emulator.input_mut().release_touch();
+            return;
+        }
+        keypad.clear();
+    }
+
+    let px = pointer_to_pixel(x, width);
+    let py = pointer_to_pixel(y, height);
+    if pressed {
+        emulator.input_mut().set_touch(px, py, true);
     } else {
         // A touchscreen may stop reporting position as soon as the finger lifts.
         emulator.input_mut().release_touch();
@@ -616,6 +745,8 @@ pub unsafe extern "C" fn retro_load_game(info: *const GameInfo) -> bool {
             emulator.screen().width(),
             emulator.screen().height()
         );
+        core.virtual_keypad = applied.virtual_keypad;
+        core.keypad.clear();
         core.set_emulator(emulator);
         if let Some(emulator) = core.emulator.as_mut() {
             emulator.set_volume(applied.volume);
@@ -776,6 +907,7 @@ mod tests {
     fn maps_pointer_and_releases_at_the_last_position_alongside_joypad() {
         let mut emulator = MrpMachine::load(sample_content()).unwrap();
         emulator.set_resolution(320, 480);
+        let mut keypad = KeypadHold::new();
 
         for ((x, y, pressed), (pixel_x, pixel_y, touch_active)) in [
             ((-32767, 32767, 1), (0, 479, true)),
@@ -785,18 +917,83 @@ mod tests {
             ((32767, 0, 1), (319, 240, true)),
             ((i16::MIN, 0, 1), (319, 240, false)),
         ] {
-            update_input(&mut emulator, |device, id| match (device, id) {
-                (DEVICE_JOYPAD, JOYPAD_A) => 1,
-                (DEVICE_POINTER, POINTER_X) => x,
-                (DEVICE_POINTER, POINTER_Y) => y,
-                (DEVICE_POINTER, POINTER_PRESSED) => pressed,
-                _ => 0,
+            update_input(&mut emulator, false, &mut keypad, |device, id| {
+                match (device, id) {
+                    (DEVICE_JOYPAD, JOYPAD_A) => 1,
+                    (DEVICE_POINTER, POINTER_X) => x,
+                    (DEVICE_POINTER, POINTER_Y) => y,
+                    (DEVICE_POINTER, POINTER_PRESSED) => pressed,
+                    _ => 0,
+                }
             });
             let mut expected = InputState::new();
             expected.press(MrpKey::Ok);
             expected.set_touch(pixel_x, pixel_y, touch_active);
             assert_eq!(emulator.input(), &expected);
         }
+    }
+
+    #[test]
+    fn keypad_pointer_hits_the_key_and_suppresses_touch() {
+        let mut emulator = MrpMachine::load(sample_content()).unwrap();
+        emulator.set_resolution(240, 320);
+        let mut keypad = KeypadHold::new();
+
+        // The down key sits on row 3 of the dock. Press exactly at its centre:
+        // the guest must receive the Down key, not a touch, and the dock tap
+        // must not leak through.
+        let layout = Layout::new(240, 320);
+        let down = layout.button_rect(2, 1).unwrap();
+        let center_x = down.x + down.width / 2;
+        let center_y = down.y + down.height / 2;
+        let canvas_height = presented_height(240, 320, true);
+        let pointer_x =
+            ((center_x as i64) * 2 * i64::from(i16::MAX) / 240 - i64::from(i16::MAX)) as i16;
+        let pointer_y = ((center_y as i64) * 2 * i64::from(i16::MAX) / canvas_height as i64
+            - i64::from(i16::MAX)) as i16;
+
+        update_input(&mut emulator, true, &mut keypad, |device, id| {
+            match (device, id) {
+                (DEVICE_POINTER, POINTER_X) => pointer_x,
+                (DEVICE_POINTER, POINTER_Y) => pointer_y,
+                (DEVICE_POINTER, POINTER_PRESSED) => 1,
+                _ => 0,
+            }
+        });
+        assert_eq!(keypad.held(), Some(MrpKey::Down));
+        let mut expected = InputState::new();
+        expected.press(MrpKey::Down);
+        assert_eq!(emulator.input(), &expected);
+
+        // Lifting the pointer clears the hold and releases the key.
+        update_input(&mut emulator, true, &mut keypad, |device, id| {
+            match (device, id) {
+                (DEVICE_POINTER, POINTER_X) => pointer_x,
+                (DEVICE_POINTER, POINTER_Y) => pointer_y,
+                (DEVICE_POINTER, POINTER_PRESSED) => 0,
+                _ => 0,
+            }
+        });
+        assert_eq!(keypad.held(), None);
+        assert_eq!(emulator.input(), &InputState::new());
+    }
+
+    #[test]
+    fn geometry_notification_reports_the_presented_frame() {
+        static GEOMETRY: Mutex<Option<(u32, u32)>> = Mutex::new(None);
+
+        unsafe extern "C" fn capture_geometry(command: u32, data: *mut c_void) -> bool {
+            if command != ENVIRONMENT_SET_GEOMETRY {
+                return false;
+            }
+            let geometry = unsafe { &*data.cast::<GameGeometry>() };
+            *GEOMETRY.lock().unwrap() = Some((geometry.base_width, geometry.base_height));
+            true
+        }
+
+        let height = presented_height(240, 320, true);
+        notify_display_geometry(Some(capture_geometry), 240, height);
+        assert_eq!(*GEOMETRY.lock().unwrap(), Some((240, 559)));
     }
 
     #[test]

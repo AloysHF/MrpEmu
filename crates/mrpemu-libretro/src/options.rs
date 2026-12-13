@@ -5,11 +5,12 @@ use std::ffi::{CStr, CString};
 use std::ptr;
 
 use crate::ffi::{
-    EnvironmentCallback, RetroVariable, ENVIRONMENT_GET_VARIABLE, ENVIRONMENT_SET_CORE_OPTIONS,
+    EnvironmentCallback, RetroVariable, ENVIRONMENT_GET_VARIABLE, ENVIRONMENT_SET_VARIABLES,
 };
 
 pub const OPTION_VOLUME: &CStr = c"mrpemu_volume";
 pub const OPTION_RESOLUTION: &CStr = c"mrpemu_resolution";
+pub const OPTION_VIRTUAL_KEYPAD: &CStr = c"mrpemu_virtual_keypad";
 
 /// A parsed snapshot of the core options the frontend reports.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,6 +19,8 @@ pub struct CoreOptions {
     /// Explicit simulated screen size; `None` keeps the package's resolution
     /// database entry (or the 240x320 default).
     pub resolution: Option<(u16, u16)>,
+    /// Whether the core draws its own phone keypad below the guest screen.
+    pub virtual_keypad: bool,
 }
 
 impl Default for CoreOptions {
@@ -25,11 +28,12 @@ impl Default for CoreOptions {
         Self {
             volume: 100,
             resolution: None,
+            virtual_keypad: false,
         }
     }
 }
 
-fn option_variables() -> [RetroVariable; 3] {
+fn option_variables() -> [RetroVariable; 4] {
     [
         RetroVariable {
             key: OPTION_VOLUME.as_ptr(),
@@ -44,6 +48,12 @@ fn option_variables() -> [RetroVariable; 3] {
                 .cast_mut(),
         },
         RetroVariable {
+            key: OPTION_VIRTUAL_KEYPAD.as_ptr(),
+            value: c"Virtual Phone Keypad; disabled|enabled"
+                .as_ptr()
+                .cast_mut(),
+        },
+        RetroVariable {
             key: ptr::null(),
             value: ptr::null_mut(),
         },
@@ -51,11 +61,15 @@ fn option_variables() -> [RetroVariable; 3] {
 }
 
 /// Registers the option definitions with the frontend.
+///
+/// Uses the legacy `RETRO_ENVIRONMENT_SET_VARIABLES` interface, which every
+/// libretro frontend supports; the payload below is already in its
+/// "Description; value|value" form, default first.
 pub fn set_core_options(callback: EnvironmentCallback) -> bool {
     let variables = option_variables();
     crate::call_environment(
         callback,
-        ENVIRONMENT_SET_CORE_OPTIONS,
+        ENVIRONMENT_SET_VARIABLES,
         variables.as_ptr().cast_mut().cast(),
     )
 }
@@ -115,6 +129,9 @@ fn read_core_options_with(mut get: impl FnMut(&CStr) -> Option<String>) -> CoreO
     if let Some(resolution) = get(OPTION_RESOLUTION) {
         options.resolution = parse_resolution(&resolution);
     }
+    if let Some(keypad) = get(OPTION_VIRTUAL_KEYPAD) {
+        options.virtual_keypad = keypad.trim().eq_ignore_ascii_case("enabled");
+    }
     options
 }
 
@@ -140,6 +157,8 @@ fn parse_resolution(value: &str) -> Option<(u16, u16)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::ffi::c_void;
+    use std::sync::Mutex;
 
     fn options(values: &'static [(&'static CStr, &'static str)]) -> CoreOptions {
         read_core_options_with(|key| {
@@ -155,6 +174,7 @@ mod tests {
         let parsed = options(&[]);
         assert_eq!(parsed.volume, 100);
         assert_eq!(parsed.resolution, None, "Auto is the default");
+        assert!(!parsed.virtual_keypad, "keypad is disabled by default");
     }
 
     #[test]
@@ -162,6 +182,14 @@ mod tests {
         let parsed = options(&[(OPTION_VOLUME, "40"), (OPTION_RESOLUTION, "320x480")]);
         assert_eq!(parsed.volume, 40);
         assert_eq!(parsed.resolution, Some((320, 480)));
+    }
+
+    #[test]
+    fn reads_the_virtual_keypad_option() {
+        assert!(options(&[(OPTION_VIRTUAL_KEYPAD, "enabled")]).virtual_keypad);
+        assert!(!options(&[(OPTION_VIRTUAL_KEYPAD, "disabled")]).virtual_keypad);
+        assert!(options(&[(OPTION_VIRTUAL_KEYPAD, "ENABLED")]).virtual_keypad);
+        assert!(!options(&[(OPTION_VIRTUAL_KEYPAD, "garbage")]).virtual_keypad);
     }
 
     #[test]
@@ -188,5 +216,67 @@ mod tests {
     fn out_of_range_volume_clamps() {
         assert_eq!(options(&[(OPTION_VOLUME, "250")]).volume, 100);
         assert_eq!(options(&[(OPTION_VOLUME, "abc")]).volume, 100);
+    }
+
+    type Captured = Option<(u32, Vec<(String, String)>)>;
+
+    static CAPTURED: Mutex<Captured> = Mutex::new(None);
+
+    unsafe extern "C" fn capture_environment(command: u32, data: *mut c_void) -> bool {
+        let mut entries = Vec::new();
+        if command == ENVIRONMENT_SET_VARIABLES && !data.is_null() {
+            let mut variable = data.cast::<RetroVariable>();
+            while !(*variable).key.is_null() {
+                let key = CStr::from_ptr((*variable).key)
+                    .to_string_lossy()
+                    .into_owned();
+                let value = if (*variable).value.is_null() {
+                    String::new()
+                } else {
+                    CStr::from_ptr((*variable).value)
+                        .to_string_lossy()
+                        .into_owned()
+                };
+                entries.push((key, value));
+                variable = variable.add(1);
+            }
+        }
+        *CAPTURED
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some((command, entries));
+        true
+    }
+
+    #[test]
+    fn registers_options_through_legacy_set_variables() {
+        assert!(set_core_options(Some(capture_environment)));
+
+        let captured = CAPTURED
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take()
+            .expect("registration must call the frontend");
+        assert_eq!(
+            captured.0, 16,
+            "must use legacy SET_VARIABLES; #49 is GET_FASTFORWARDING, not SET_CORE_OPTIONS"
+        );
+
+        let keys: Vec<&str> = captured.1.iter().map(|(key, _)| key.as_str()).collect();
+        assert_eq!(
+            keys,
+            [
+                "mrpemu_volume",
+                "mrpemu_resolution",
+                "mrpemu_virtual_keypad"
+            ]
+        );
+        assert_eq!(
+            captured.1[2]
+                .1
+                .split_once(';')
+                .map(|(_, values)| values.trim()),
+            Some("disabled|enabled"),
+            "legacy format is 'Description; value|value' with the default first"
+        );
     }
 }

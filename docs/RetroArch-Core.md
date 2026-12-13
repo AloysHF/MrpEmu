@@ -51,6 +51,8 @@ layout as the [standalone emulator](Standalone-Emulator.md#optional-device-files
   folder names are never used to guess a resolution.
 - Content reset with the original screen geometry
 - RetroPad input mapped to the phone keypad
+- An on-screen phone keypad drawn below the guest screen (Virtual Phone
+  Keypad core option)
 
 ## Controls
 
@@ -80,6 +82,14 @@ Quick Menu → Core Options exposes:
   `Auto` keeps the package's resolution-database entry or the 240×320
   default. Because applications cache the screen size at boot, an explicit
   size takes effect after a content reset.
+- **Virtual Phone Keypad** (`disabled` | `enabled`, default `disabled`).
+  When enabled, the core presents a phone keypad below the guest screen and
+  grows the presented geometry to fit it. The keypad covers all guest keys —
+  left/right soft, OK, four directions, digits 0–9, `*`, and `#` — with the
+  two call/hang-up cells of the down row left empty. A pointer press inside
+  the keypad writes the guest key and suppresses the touch; a drag moves the
+  press between keys; a release lifts it. Pointer input over the guest screen
+  keeps working normally. Disabling it restores the previous geometry.
 
 ## Save States and Save Data
 

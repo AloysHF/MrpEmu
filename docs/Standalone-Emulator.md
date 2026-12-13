@@ -49,6 +49,7 @@ mrpemu [OPTIONS] <MRP_PATH>
 | `-S, --screenshot <PATH>` | path | Save a PNG of the presented frame and exit. Implies headless. |
 | `--screenshot-frames <COUNT>` | integer | Number of frames to run before capturing. Defaults to 200. |
 | `--press <FRAME:KEY>` | text | Scripted key press at an exact frame; repeatable. Headless and screenshot runs only. |
+| `--virtual-keypad` | flag | Show an interactive phone keypad below the game screen. The window grows by the keypad height and clicks in the keypad press the guest keys. |
 | `--volume <0-100>` | integer | Playback volume in percent. Defaults to 100; values above 100 fail the parse. |
 | `--persist-dir <DIR>` | path | Directory where guest-created files persist between runs. Loaded before the first frame and flushed when the run ends. |
 | `--load-state <PATH>` | path | Restore a machine snapshot before the first frame. The snapshot must have been saved for this package. |
@@ -150,10 +151,34 @@ The desktop keyboard maps to the phone keypad as follows.
 | Left soft key | Z |
 | Right soft key | X |
 | Digits | 0–9 |
+| `*` | Numpad `*` |
+| `#` | Numpad `/` |
 | Exit | Escape |
 
 When an application opens a text editor, type with the desktop keyboard.
 Use Backspace to erase, Enter to confirm, and Escape to cancel.
+
+### Virtual keypad
+
+`--virtual-keypad` docks a phone-shaped keypad below the game screen and
+grows the window by the keypad height, leaving the guest framebuffer
+untouched. The keypad is a 3-column grid:
+
+| Row | Keys |
+| --- | --- |
+| 1 | Left soft / Up / Right soft |
+| 2 | Left / OK / Right |
+| 3 | Down (the call and hang-up cells stay empty) |
+| 4 | 1 / 2 / 3 |
+| 5 | 4 / 5 / 6 |
+| 6 | 7 / 8 / 9 |
+| 7 | `*` / 0 / `#` |
+
+Clicking a key presses the same guest key as the keyboard, holding keeps it
+down, dragging to another key releases the first and presses the second, and
+releasing the mouse releases the key. Clicks inside the keypad — including
+the gaps between keys — are consumed by the keypad and never forwarded as
+guest touches. Screenshots taken with `--screenshot` include the keypad.
 
 The RetroArch core uses its own input path; see the
 [RetroArch Core](RetroArch-Core.md) guide.

@@ -35,6 +35,7 @@ pub mod script;
 pub mod undump;
 pub mod value_helpers;
 pub mod vfs;
+pub mod virtual_keypad;
 pub mod vm;
 
 pub use cfunction::{Guest, GuestConfig};
