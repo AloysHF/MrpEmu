@@ -62,6 +62,9 @@ struct Core {
     keypad: KeypadHold,
     /// RGB565 frame that hosts the guest screen plus the keypad dock.
     video_frame: Vec<u16>,
+    /// Last presented size reported to the frontend, so a live keypad toggle
+    /// can notify it of the new geometry.
+    presented: (u32, u32),
 }
 
 impl Core {
@@ -71,6 +74,7 @@ impl Core {
         self.audio = Some(audio);
         self.emulator = Some(emulator);
         self.elapsed = Duration::ZERO;
+        self.presented = (0, 0);
     }
 }
 
@@ -108,6 +112,7 @@ static CORE: Mutex<SendCore> = Mutex::new(SendCore(Core {
     virtual_keypad: false,
     keypad: KeypadHold::new(),
     video_frame: Vec::new(),
+    presented: (0, 0),
 }));
 
 fn core() -> MutexGuard<'static, SendCore> {
@@ -371,6 +376,27 @@ fn presented_height(width: u16, height: u16, virtual_keypad: bool) -> u32 {
     }
 }
 
+/// Report a changed presented size (from a live keypad toggle) so the
+/// frontend resizes the viewport instead of stretching the previous one.
+fn notify_display_geometry(environment: EnvironmentCallback, width: u32, height: u32) {
+    let geometry = GameGeometry {
+        base_width: width,
+        base_height: height,
+        max_width: width,
+        max_height: height,
+        aspect_ratio: width as f32 / height as f32,
+    };
+    if call_environment(
+        environment,
+        ENVIRONMENT_SET_GEOMETRY,
+        &geometry as *const _ as *mut c_void,
+    ) {
+        log::info!("Frontend accepted display geometry {width}x{height}");
+    } else {
+        log::warn!("Frontend did not accept display geometry {width}x{height}");
+    }
+}
+
 #[no_mangle]
 pub extern "C" fn retro_set_controller_port_device(_port: u32, _device: u32) {
     // The core polls both the joypad and pointer on port 0.
@@ -471,6 +497,10 @@ pub extern "C" fn retro_run() {
         let width = u32::from(screen.width());
         let height = u32::from(screen.height());
         let presented_height = presented_height(screen.width(), screen.height(), virtual_keypad);
+        if core.0.presented != (width, presented_height) {
+            core.0.presented = (width, presented_height);
+            notify_display_geometry(environment, width, presented_height);
+        }
         if let Some(video_refresh) = callbacks.video_refresh {
             if virtual_keypad {
                 // Host the guest screen plus the dock in one RGB565 frame so
@@ -946,6 +976,24 @@ mod tests {
         });
         assert_eq!(keypad.held(), None);
         assert_eq!(emulator.input(), &InputState::new());
+    }
+
+    #[test]
+    fn geometry_notification_reports_the_presented_frame() {
+        static GEOMETRY: Mutex<Option<(u32, u32)>> = Mutex::new(None);
+
+        unsafe extern "C" fn capture_geometry(command: u32, data: *mut c_void) -> bool {
+            if command != ENVIRONMENT_SET_GEOMETRY {
+                return false;
+            }
+            let geometry = unsafe { &*data.cast::<GameGeometry>() };
+            *GEOMETRY.lock().unwrap() = Some((geometry.base_width, geometry.base_height));
+            true
+        }
+
+        let height = presented_height(240, 320, true);
+        notify_display_geometry(Some(capture_geometry), 240, height);
+        assert_eq!(*GEOMETRY.lock().unwrap(), Some((240, 559)));
     }
 
     #[test]
