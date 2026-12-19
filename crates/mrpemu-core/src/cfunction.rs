@@ -2001,6 +2001,15 @@ impl Guest {
                 let mode = self.cpu.mode();
                 let command = self.cpu.reg_get(mode, R0);
                 match command {
+                    // 401: replace the screen max width (`mr_screen_w`)
+                    // with the first argument and return the previous value,
+                    // so guests can retarget drawing into an off-screen
+                    // surface with a different row stride.
+                    401 => {
+                        let previous = self.get_data(DataSlot::ScreenWidth);
+                        self.set_data(DataSlot::ScreenWidth, self.cpu.reg_get(mode, R1));
+                        previous as i32
+                    }
                     1001 => {
                         let output = self.cpu.reg_get(mode, R3);
                         let length = self.stack_arg(0);
@@ -4442,8 +4451,7 @@ impl Guest {
             return;
         };
         let color = rgb888_to_565(r, g, b);
-        let width = u32::from(self.config.screen_width);
-        let height = u32::from(self.config.screen_height);
+        let (width, height) = self.surface_size();
         for y in y1.min(height)..y2.min(height) {
             for x in x1.min(width)..x2.min(width) {
                 self.w16(base + (y * width + x) * 2, color);
@@ -4455,8 +4463,7 @@ impl Guest {
         let Some(base) = self.framebuffer_address() else {
             return;
         };
-        let width = u32::from(self.config.screen_width);
-        let height = u32::from(self.config.screen_height);
+        let (width, height) = self.surface_size();
         for y in 0..height {
             for x in 0..width {
                 self.w16(base + (y * width + x) * 2, color);
@@ -4480,8 +4487,7 @@ impl Guest {
         let Some(base) = self.framebuffer_address() else {
             return;
         };
-        let width = u32::from(self.config.screen_width);
-        let height = u32::from(self.config.screen_height);
+        let (width, height) = self.surface_size();
         for y in 0..height {
             for x in 0..width {
                 let color = if y < 20 { 0x001F } else { 0xFFFF };
@@ -4636,8 +4642,7 @@ impl Guest {
         let Some(base) = self.framebuffer_address() else {
             return;
         };
-        let s_width = u32::from(self.config.screen_width);
-        let s_height = u32::from(self.config.screen_height);
+        let (s_width, s_height) = self.surface_size();
         let bitmap_width = width;
         for (index, pixel) in pixels.iter().enumerate() {
             if let Some(color) = transparent {
@@ -4910,22 +4915,42 @@ impl Guest {
         }
     }
 
+    /// The drawing surface as the guest currently reports it
+    /// (`mr_screen_w`, `mr_screen_h`), clamped to a sane range. Table slots
+    /// 92 and 93 export the addresses of these variables and
+    /// `mr_platEx(401, width)` writes the width, so a guest can retarget
+    /// drawing into an off-screen buffer with its own row stride. The
+    /// reference cache point is `mr_screenBuf + y * mr_screen_w + x`, which
+    /// makes the width both the stride and the clip size.
+    fn surface_size(&self) -> (u32, u32) {
+        const LIMIT: i32 = 4096;
+        (
+            (self.get_data(DataSlot::ScreenWidth) as i32).clamp(0, LIMIT) as u32,
+            (self.get_data(DataSlot::ScreenHeight) as i32).clamp(0, LIMIT) as u32,
+        )
+    }
+
+    /// Address of the current drawing surface (`mr_screenBuf`) when it lies
+    /// inside guest memory. The bound uses the smaller of the configured and
+    /// the guest-reported size, so a retargeted off-screen surface is not
+    /// held to the full physical screen size.
     fn framebuffer_address(&self) -> Option<u32> {
         let base = self.get_data(DataSlot::ScreenBufPtr);
-        let size = u64::from(self.config.screen_width) * u64::from(self.config.screen_height) * 2;
+        let (width, height) = self.surface_size();
+        let configured = u64::from(self.config.screen_width) * u64::from(self.config.screen_height);
+        let size = configured.min(u64::from(width) * u64::from(height)) * 2;
         (base != 0 && u64::from(base) + size <= self.mem.len() as u64).then_some(base)
     }
 
-    /// Screen-buffer plot with clipping.
+    /// Surface plot with clipping.
     fn screen_put(&mut self, x: i32, y: i32, color: u16) {
-        let width = u32::from(self.config.screen_width);
-        let height = u32::from(self.config.screen_height);
-        if x >= 0 && y >= 0 && (x as u32) < width && (y as u32) < height {
+        let (width, height) = self.surface_size();
+        let (width, height) = (width as i32, height as i32);
+        if x >= 0 && y >= 0 && x < width && y < height {
             let Some(base) = self.framebuffer_address() else {
                 return;
             };
-            let (x, y) = (x as u32, y as u32);
-            self.w16(base + (y * width + x) * 2, color);
+            self.w16(base.wrapping_add(((y * width + x) * 2) as u32), color);
         }
     }
 
@@ -4958,8 +4983,8 @@ impl Guest {
         let Some(base) = self.framebuffer_address() else {
             return;
         };
-        let screen_w = u32::from(self.config.screen_width) as i32;
-        let screen_h = u32::from(self.config.screen_height) as i32;
+        let (screen_w, screen_h) = self.surface_size();
+        let (screen_w, screen_h) = (screen_w as i32, screen_h as i32);
         let (w, h) = (w as i32, h as i32);
         let (min_x, min_y) = (x.max(0), y.max(0));
         let (max_x, max_y) = (screen_w.min(x + w), screen_h.min(y + h));
@@ -4971,8 +4996,7 @@ impl Guest {
         let rotate = (rop >> 11) & 0x3;
         let flip = (rop >> 11) & 0x4 != 0;
         let bitmap_stride = if mw == 0 { w } else { mw as i32 };
-        let screen_stride = u32::from(self.config.screen_width);
-        let dst = |x: u32, y: u32| base + (y * screen_stride + x) * 2;
+        let dst = |x: i32, y: i32| base.wrapping_add(((y * screen_w + x) * 2) as u32);
         for dy in min_y..max_y {
             for dx in min_x..max_x {
                 let lx = dx - x;
@@ -5000,7 +5024,7 @@ impl Guest {
                     continue;
                 };
                 let value = self.r16(src);
-                let under = self.r16(dst(dx as u32, dy as u32));
+                let under = self.r16(dst(dx, dy));
                 let next = match (sprite_path, bitmap_rop) {
                     (_, 2) | (_, 6) => {
                         // BM_COPY / BM_TRANSPARENT (with the wrapper color).
@@ -5218,12 +5242,11 @@ impl Guest {
         let Some(base) = self.framebuffer_address() else {
             return;
         };
-        let width = u32::from(self.config.screen_width);
-        let height = u32::from(self.config.screen_height);
+        let (width, height) = self.surface_size();
+        let (width, height) = (width as i32, height as i32);
         let plot = |guest: &mut Self, x: i32, y: i32| {
-            if x >= 0 && y >= 0 && (x as u32) < width && (y as u32) < height {
-                let (x, y) = (x as u32, y as u32);
-                guest.w16(base + (y * width + x) * 2, color);
+            if x >= 0 && y >= 0 && x < width && y < height {
+                guest.w16(base.wrapping_add(((y * width + x) * 2) as u32), color);
             }
         };
         let dx = (x2 - x1).abs();
@@ -6300,6 +6323,86 @@ mod tests {
         g.draw_bitmap_rop(src, 0, 0, 2, 2, 2, 0, 1, 1, 4);
         assert_eq!(g.r32(SCREENBUF), 0x0007_0006);
         assert_eq!(g.r32(SCREENBUF + 480), 0x000b_000a);
+    }
+
+    #[test]
+    fn native_drawing_follows_the_guest_screen_variables() {
+        // Guests render tiles into an off-screen buffer wider than the
+        // screen: they point `mr_screenBuf` at it and write `mr_screen_w`
+        // and `mr_screen_h` through the exported slot 91-93 addresses. The
+        // platform stride is that width, so every primitive must place
+        // pixel (x, y) at `y * mr_screen_w + x` and clip to the reported
+        // size instead of the configured screen size.
+        let mut g = guest();
+        let mode = g.cpu.mode();
+        let mut screen = crate::display::Screen::new(240, 320);
+        let (buf_var, width_var, height_var) = (
+            g.r32(TABLE_BASE + 91 * 4),
+            g.r32(TABLE_BASE + 92 * 4),
+            g.r32(TABLE_BASE + 93 * 4),
+        );
+        assert_eq!(g.r32(buf_var), SCREENBUF, "slot 91 exports mr_screenBuf");
+        assert_eq!(g.r32(width_var), 240, "slot 92 exports mr_screen_w");
+        assert_eq!(g.r32(height_var), 320, "slot 93 exports mr_screen_h");
+
+        let surface = g.heap_malloc(256 * 32 * 2);
+        let src = g.heap_malloc(8);
+        for index in 0..4u32 {
+            g.w16(src + index * 2, (index + 1) as u16);
+        }
+        g.w32(buf_var, surface);
+        g.w32(width_var, 256);
+        g.w32(height_var, 32);
+
+        // x = 250 lies beyond the 240-px screen but inside the surface.
+        g.draw_bitmap_rop(src, 250, 3, 2, 2, 2, 0, 0, 0, 2);
+        assert_eq!(g.r32(surface + (3 * 256 + 250) * 2), 0x0002_0001);
+        assert_eq!(g.r32(surface + (4 * 256 + 250) * 2), 0x0004_0003);
+
+        // The guest height clips: only the first source row fits at y = 31.
+        g.draw_bitmap_rop(src, 0, 31, 2, 2, 2, 0, 0, 0, 2);
+        assert_eq!(g.r32(surface + 31 * 256 * 2), 0x0002_0001);
+
+        g.cpu.reg_set(mode, R0, 200);
+        g.cpu.reg_set(mode, R1, 20);
+        g.cpu.reg_set(mode, R2, 0xf800);
+        assert_eq!(g.dispatch(119, &mut screen), 0);
+        assert_eq!(g.r16(surface + (20 * 256 + 200) * 2), 0xf800);
+
+        let sp = STACK_TOP - 16;
+        g.cpu.reg_set(mode, reg::SP, sp);
+        g.w32(sp, 0);
+        g.w32(sp + 4, 255);
+        g.w32(sp + 8, 0);
+        g.cpu.reg_set(mode, R0, 1);
+        g.cpu.reg_set(mode, R1, 2);
+        g.cpu.reg_set(mode, R2, 2);
+        g.cpu.reg_set(mode, R3, 1);
+        assert_eq!(g.dispatch(122, &mut screen), 0);
+        assert_eq!(g.r16(surface + (2 * 256 + 1) * 2), 0x07e0);
+        assert_eq!(g.r16(surface + (2 * 256 + 2) * 2), 0x07e0);
+        assert_eq!(g.r16(surface + (2 * 256 + 3) * 2), 0, "w/h are exclusive");
+
+        // A zero width leaves an empty surface: nothing is drawn.
+        g.w32(width_var, 0);
+        g.draw_bitmap_rop(src, 0, 0, 2, 2, 2, 0, 0, 0, 2);
+        g.cpu.reg_set(mode, R0, 0);
+        g.cpu.reg_set(mode, R1, 0);
+        g.cpu.reg_set(mode, R2, 0x07e0);
+        assert_eq!(g.dispatch(119, &mut screen), 0);
+        assert_eq!(g.r16(surface), 0);
+
+        // mr_platEx(401, w) returns the previous width and installs the new
+        // one, so the stride switches with it.
+        g.cpu.reg_set(mode, R0, 401);
+        g.cpu.reg_set(mode, R1, 128);
+        assert_eq!(g.dispatch(38, &mut screen), 0, "previous width was 0");
+        assert_eq!(g.r32(width_var), 128);
+        g.cpu.reg_set(mode, R0, 401);
+        g.cpu.reg_set(mode, R1, 256);
+        assert_eq!(g.dispatch(38, &mut screen), 128);
+        g.draw_bitmap_rop(src, 0, 1, 4, 1, 2, 0, 0, 0, 4);
+        assert_eq!(g.r32(surface + 256 * 2), 0x0002_0001);
     }
 
     #[test]
