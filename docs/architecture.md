@@ -90,7 +90,11 @@ default). The intended size comes from a generated resolution database
 (`resolution_db.rs`, keyed by content checksum and size) or an explicit
 frontend override; package and directory names are not consulted.
 Native drawing follows the current guest framebuffer pointer, and an
-explicit video submission retains its pixels for the frontend. Optional
+explicit video submission retains its pixels for the frontend. It also
+follows the guest-reported screen size (the exported `mr_screen_w` /
+`mr_screen_h` variables, which `mr_platEx` code 401 also writes): that width
+is the row stride, so an application can render into a wider off-screen
+surface and blit it to the screen afterwards. Optional
 platform extended RAM is allocated separately from the SDK's main heap.
 The offline platform accepts SMS notification settings and reports empty
 inbox, outbox, and drafts folders.
@@ -102,6 +106,10 @@ entry points register an application handler. The service bridge dispatches
 platform calls and can invoke a secondary ext entry point while preserving
 the suspended ARM caller's registers. MiniJ can send binary strings and
 guest memory buffers to the handler without truncating the payload.
+Each call into guest code is capped at 128 million instructions, the same
+for boot, timer, and input callbacks: a runaway handler surfaces as an error
+instead of a hang, while long synchronous work inside a key handler (an SDK
+memory check, resource decoding) still runs to completion.
 
 ### Audio
 
