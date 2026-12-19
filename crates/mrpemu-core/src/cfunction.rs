@@ -115,10 +115,12 @@ const HEAP_MAX_ALLOC: u32 = HEAP_LEN - 16;
 /// this size, mirroring the reference allocator.
 const HEAP_MIN_PIECE: u32 = 8;
 /// Cap on guest instructions per host call, so runaway ext code surfaces as
-/// an error instead of a hang.
-pub const DEFAULT_INSTRUCTION_LIMIT: u64 = 32_000_000;
-// Startup can unpack a whole archive and probe the guest's memory in one call.
-pub(crate) const BOOT_INSTRUCTION_LIMIT: u64 = 128_000_000;
+/// an error instead of a hang. Callbacks may legitimately do heavy
+/// synchronous work before returning -- boot unpacks a whole archive, and
+/// input handlers scan tens of megabytes of memory or decode resources -- so
+/// boot, timer, and input callbacks all get the same headroom.
+pub const DEFAULT_INSTRUCTION_LIMIT: u64 = 128_000_000;
+pub(crate) const BOOT_INSTRUCTION_LIMIT: u64 = DEFAULT_INSTRUCTION_LIMIT;
 const CLOCK_POLL_INSTRUCTIONS_PER_MS: u64 = 16_384;
 const MYTHROAD_MINI_VERSION: i32 = 2011;
 
@@ -6403,6 +6405,27 @@ mod tests {
         assert_eq!(g.dispatch(38, &mut screen), 128);
         g.draw_bitmap_rop(src, 0, 1, 4, 1, 2, 0, 0, 0, 4);
         assert_eq!(g.r32(surface + 256 * 2), 0x0002_0001);
+    }
+
+    #[test]
+    #[ignore = "interprets ~44 million guest instructions; run with --release"]
+    fn long_input_handler_runs_to_completion() {
+        // Some titles run a synchronous SDK check inside a key handler: tens
+        // of millions of instructions of pure guest code before the handler
+        // returns. The per-call cap has to sit above that, or the handler is
+        // cut off halfway and the title never gets past the check.
+        let mut g = guest();
+        g.c_function = EXT_BASE;
+        let passes = 11_000_000u32; // four instructions per pass
+        g.w32(EXT_BASE, 0xe59f_400c); // ldr r4, [pc, #12] -> the pass count
+        g.w32(EXT_BASE + 4, 0xe3a0_0000); // mov r0, #0
+        g.w32(EXT_BASE + 8, 0xe280_0001); // add r0, r0, #1
+        g.w32(EXT_BASE + 12, 0xe150_0004); // cmp r0, r4
+        g.w32(EXT_BASE + 16, 0x1aff_fffc); // bne EXT_BASE + 8
+        g.w32(EXT_BASE + 20, passes);
+        g.w32(EXT_BASE + 24, 0xe12f_ff1e); // bx lr
+        let mut screen = crate::display::Screen::new(240, 320);
+        assert_eq!(g.send_event(0, 20, 0, &mut screen).unwrap(), passes as i32);
     }
 
     #[test]
