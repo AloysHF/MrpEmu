@@ -149,12 +149,15 @@ The desktop keyboard maps to the phone keypad as follows.
 | --- | --- |
 | Direction pad | Arrow keys |
 | OK / confirm | Enter |
-| Left soft key | Z |
-| Right soft key | X |
+| Left soft key | X |
+| Right soft key | Z |
+| `*` | S |
+| `#` | A |
 | Digits | 0–9 |
-| `*` | Numpad `*` |
-| `#` | Numpad `/` |
 | Exit | Escape |
+
+Each guest key has exactly one keyboard key. `W`, right Shift, and the
+numpad `*` and `/` keys are unbound; there are no alias keys.
 
 When an application opens a text editor, type with the desktop keyboard.
 Use Backspace to erase, Enter to confirm, and Escape to cancel.
@@ -169,8 +172,8 @@ The `--remap` option rebinds a guest key to any host key using
 # Confirm with Space instead of Enter
 mrpemu path/to/app.mrp --remap enter:space
 
-# Put the dpad on WASD and confirm on Space
-mrpemu path/to/app.mrp --remap up:w --remap down:s --remap left:a --remap right:d --remap enter:space
+# Move the direction keys to IJKL and confirm with Space
+mrpemu path/to/app.mrp --remap up:i --remap down:k --remap left:j --remap right:l --remap enter:space
 ```
 
 A connected physical gamepad uses the same RetroPad layout as the libretro
@@ -180,15 +183,17 @@ per guest key:
 | Phone input | RetroPad |
 | --- | --- |
 | Direction pad | D-pad, left/right sticks |
-| OK / confirm | A / B / Start |
-| Left soft key | X / L |
-| Right soft key | Y / R |
-| `*` | L2 |
-| `#` | R2 |
-| Digits 0–9 | Hold Select + D-pad/sticks (1–4 up, down, left, right), A/B/X/Y (5–8), Start (9), L/R (0) |
+| OK / confirm | Start |
+| Left soft key | A (South) |
+| Right soft key | B (East) |
+| `*` | X (North) |
+| `#` | Y (West) |
+| Digits 0–9 | Hold L3 (left stick click) + D-pad/sticks (1–4 up, down, left, right), A/B/X/Y (5–8), Start (9), L (0) |
 
-Select is a pure modifier: while held the normal pad keys are suppressed and
-the chords type the numeric keypad.
+L3 is a pure modifier: while held, the normal pad keys are suppressed and the
+chords type the numeric keypad; L3 alone sends no key. L is only used for `0`
+inside the number layer. R, Select, L2, R2, and R3 are unused and have no
+alias mappings.
 
 ### Virtual keypad
 

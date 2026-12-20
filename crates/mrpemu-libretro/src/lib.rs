@@ -179,26 +179,25 @@ const PAD_KEYS: [MrpKey; 19] = [
     MrpKey::Pound,
 ];
 
-/// RetroPad button → guest key mapping, also used to build input descriptors.
+/// RetroPad buttons the core reads, paired with their libretro input
+/// descriptors.
 ///
-/// The layout mirrors the standalone gamepad mapper and the other feature
-/// phone frontends: D-pad and sticks move, A/B/Start confirm, X plus L is the
-/// left soft key, Y plus R is the right soft key, L2 fires `*`, R2 fires `#`,
-/// and holding Select turns the pad into a numeric keypad.
-const JOYPAD_MAP: &[(u32, MrpKey, &CStr)] = &[
-    (JOYPAD_UP, MrpKey::Up, c"D-Pad Up"),
-    (JOYPAD_DOWN, MrpKey::Down, c"D-Pad Down"),
-    (JOYPAD_LEFT, MrpKey::Left, c"D-Pad Left"),
-    (JOYPAD_RIGHT, MrpKey::Right, c"D-Pad Right"),
-    (JOYPAD_A, MrpKey::Ok, c"OK / Confirm"),
-    (JOYPAD_B, MrpKey::Ok, c"OK / Confirm"),
-    (JOYPAD_START, MrpKey::Ok, c"OK / Confirm"),
-    (JOYPAD_X, MrpKey::LeftSoft, c"Left soft key"),
-    (JOYPAD_L, MrpKey::LeftSoft, c"Left soft key"),
-    (JOYPAD_Y, MrpKey::RightSoft, c"Right soft key"),
-    (JOYPAD_R, MrpKey::RightSoft, c"Right soft key"),
-    (JOYPAD_L2, MrpKey::Star, c"Star (*) key"),
-    (JOYPAD_R2, MrpKey::Pound, c"Hash (#) key"),
+/// The layout mirrors the standalone gamepad mapper: D-pad and sticks move,
+/// Start confirms, A/B are the left/right soft keys, X/Y are `*`/`#`, L3 is
+/// the number layer modifier, and L types 0 only while L3 is held. Unused
+/// buttons are not registered.
+const JOYPAD_MAP: &[(u32, &CStr)] = &[
+    (JOYPAD_UP, c"D-Pad Up"),
+    (JOYPAD_DOWN, c"D-Pad Down"),
+    (JOYPAD_LEFT, c"D-Pad Left"),
+    (JOYPAD_RIGHT, c"D-Pad Right"),
+    (JOYPAD_START, c"OK / Confirm"),
+    (JOYPAD_A, c"Left soft key"),
+    (JOYPAD_B, c"Right soft key"),
+    (JOYPAD_X, c"Star (*) key"),
+    (JOYPAD_Y, c"Hash (#) key"),
+    (JOYPAD_L, c"0 (hold L3)"),
+    (JOYPAD_L3, c"Number layer modifier (hold)"),
 ];
 
 /// Maps RetroPad buttons and analog sticks onto all 19 guest key states.
@@ -220,10 +219,10 @@ fn retro_pad_key_states(
     let left = is_pressed(JOYPAD_LEFT) || stick_left;
     let right = is_pressed(JOYPAD_RIGHT) || stick_right;
 
-    // Number layer: directions are 1-4 (up, down, left, right), face buttons
-    // are 5-8 (A, B, X, Y), Start is 9, and either shoulder is 0. Select
-    // suppresses the normal pad keys while held and sends nothing alone.
-    if is_pressed(JOYPAD_SELECT) {
+    // Number layer: L3 suppresses the normal pad keys while held. Directions
+    // are 1-4 (up, down, left, right), face buttons are 5-8 (A, B, X, Y),
+    // Start is 9, and L is 0.
+    if is_pressed(JOYPAD_L3) {
         return PAD_KEYS
             .iter()
             .map(|&key| {
@@ -237,7 +236,7 @@ fn retro_pad_key_states(
                     MrpKey::Num7 => is_pressed(JOYPAD_X),
                     MrpKey::Num8 => is_pressed(JOYPAD_Y),
                     MrpKey::Num9 => is_pressed(JOYPAD_START),
-                    MrpKey::Num0 => is_pressed(JOYPAD_L) || is_pressed(JOYPAD_R),
+                    MrpKey::Num0 => is_pressed(JOYPAD_L),
                     _ => false,
                 };
                 (key, pressed)
@@ -253,13 +252,11 @@ fn retro_pad_key_states(
                 MrpKey::Down => down,
                 MrpKey::Left => left,
                 MrpKey::Right => right,
-                MrpKey::Ok => {
-                    is_pressed(JOYPAD_A) || is_pressed(JOYPAD_B) || is_pressed(JOYPAD_START)
-                }
-                MrpKey::LeftSoft => is_pressed(JOYPAD_X) || is_pressed(JOYPAD_L),
-                MrpKey::RightSoft => is_pressed(JOYPAD_Y) || is_pressed(JOYPAD_R),
-                MrpKey::Star => is_pressed(JOYPAD_L2),
-                MrpKey::Pound => is_pressed(JOYPAD_R2),
+                MrpKey::Ok => is_pressed(JOYPAD_START),
+                MrpKey::LeftSoft => is_pressed(JOYPAD_A),
+                MrpKey::RightSoft => is_pressed(JOYPAD_B),
+                MrpKey::Star => is_pressed(JOYPAD_X),
+                MrpKey::Pound => is_pressed(JOYPAD_Y),
                 _ => false,
             };
             (key, pressed)
@@ -267,11 +264,62 @@ fn retro_pad_key_states(
         .collect()
 }
 
+/// Maps polled keyboard keys onto all 19 guest key states.
+///
+/// Mirrors the standalone frontend's default key map one-to-one: digits
+/// 0–9, X/Z for the left/right soft keys, S/A for `*`/`#`, Enter for OK, and
+/// the arrow keys. Each guest key has exactly one host key.
+fn keyboard_key_states(is_pressed: impl Fn(u32) -> bool) -> Vec<(MrpKey, bool)> {
+    PAD_KEYS
+        .iter()
+        .map(|&key| {
+            let pressed = match key {
+                MrpKey::Num0 => is_pressed(RETROK_0),
+                MrpKey::Num1 => is_pressed(RETROK_1),
+                MrpKey::Num2 => is_pressed(RETROK_2),
+                MrpKey::Num3 => is_pressed(RETROK_3),
+                MrpKey::Num4 => is_pressed(RETROK_4),
+                MrpKey::Num5 => is_pressed(RETROK_5),
+                MrpKey::Num6 => is_pressed(RETROK_6),
+                MrpKey::Num7 => is_pressed(RETROK_7),
+                MrpKey::Num8 => is_pressed(RETROK_8),
+                MrpKey::Num9 => is_pressed(RETROK_9),
+                MrpKey::LeftSoft => is_pressed(RETROK_X),
+                MrpKey::RightSoft => is_pressed(RETROK_Z),
+                MrpKey::Ok => is_pressed(RETROK_RETURN),
+                MrpKey::Up => is_pressed(RETROK_UP),
+                MrpKey::Down => is_pressed(RETROK_DOWN),
+                MrpKey::Left => is_pressed(RETROK_LEFT),
+                MrpKey::Right => is_pressed(RETROK_RIGHT),
+                MrpKey::Star => is_pressed(RETROK_S),
+                MrpKey::Pound => is_pressed(RETROK_A),
+            };
+            (key, pressed)
+        })
+        .collect()
+}
+
+/// Combines RetroPad, analog sticks and keyboard as a logical OR per guest
+/// key.
+fn combined_key_states(
+    pad: impl Fn(u32) -> bool,
+    analog: impl Fn(u32, u32) -> i16,
+    keyboard: impl Fn(u32) -> bool,
+) -> Vec<(MrpKey, bool)> {
+    let mut states = retro_pad_key_states(&pad, analog);
+    for (key, pressed) in keyboard_key_states(keyboard) {
+        if let Some((_, pad_pressed)) = states.iter_mut().find(|(pad_key, _)| *pad_key == key) {
+            *pad_pressed |= pressed;
+        }
+    }
+    states
+}
+
 /// Builds the libretro input descriptor array with its NULL terminator.
 fn input_descriptors() -> Vec<InputDescriptor> {
     let mut descriptors: Vec<InputDescriptor> = JOYPAD_MAP
         .iter()
-        .map(|(id, _, description)| InputDescriptor {
+        .map(|(id, description)| InputDescriptor {
             port: 0,
             device: DEVICE_JOYPAD,
             index: 0,
@@ -279,13 +327,6 @@ fn input_descriptors() -> Vec<InputDescriptor> {
             description: description.as_ptr(),
         })
         .collect();
-    descriptors.push(InputDescriptor {
-        port: 0,
-        device: DEVICE_JOYPAD,
-        index: 0,
-        id: JOYPAD_SELECT,
-        description: c"Number layer (hold)".as_ptr(),
-    });
     descriptors.push(InputDescriptor {
         port: 0,
         device: DEVICE_POINTER,
@@ -667,17 +708,17 @@ fn update_input(
     keypad: &mut KeypadHold,
     read: impl Fn(u32, u32, u32) -> i16,
 ) {
-    let pad_states = retro_pad_key_states(
-        |id| read(DEVICE_JOYPAD, 0, id) != 0,
-        |index, id| read(DEVICE_ANALOG, index, id),
-    );
+    let pad = |id| read(DEVICE_JOYPAD, 0, id) != 0;
+    let analog = |index, id| read(DEVICE_ANALOG, index, id);
+    let keyboard = |id| read(DEVICE_KEYBOARD, 0, id) != 0;
+    let states = combined_key_states(pad, analog, keyboard);
     update_pointer(emulator, virtual_keypad, keypad, |id| {
         read(DEVICE_POINTER, 0, id)
     });
 
     let keypad_key = keypad.held();
-    for (key, pad_pressed) in pad_states {
-        if pad_pressed || keypad_key == Some(key) {
+    for (key, state_pressed) in states {
+        if state_pressed || keypad_key == Some(key) {
             emulator.input_mut().press(key);
         } else {
             emulator.input_mut().release(key);
@@ -1048,7 +1089,7 @@ mod tests {
                 false,
                 &mut keypad,
                 |device, _index, id| match (device, id) {
-                    (DEVICE_JOYPAD, JOYPAD_A) => 1,
+                    (DEVICE_JOYPAD, JOYPAD_START) => 1,
                     (DEVICE_POINTER, POINTER_X) => x,
                     (DEVICE_POINTER, POINTER_Y) => y,
                     (DEVICE_POINTER, POINTER_PRESSED) => pressed,
@@ -1125,6 +1166,29 @@ mod tests {
             .collect()
     }
 
+    /// The single button or L3 chord that produces each guest key on RetroPad.
+    const PAD_ROUTES: &[(MrpKey, &[u32])] = &[
+        (MrpKey::Up, &[JOYPAD_UP]),
+        (MrpKey::Down, &[JOYPAD_DOWN]),
+        (MrpKey::Left, &[JOYPAD_LEFT]),
+        (MrpKey::Right, &[JOYPAD_RIGHT]),
+        (MrpKey::Ok, &[JOYPAD_START]),
+        (MrpKey::LeftSoft, &[JOYPAD_A]),
+        (MrpKey::RightSoft, &[JOYPAD_B]),
+        (MrpKey::Star, &[JOYPAD_X]),
+        (MrpKey::Pound, &[JOYPAD_Y]),
+        (MrpKey::Num1, &[JOYPAD_L3, JOYPAD_UP]),
+        (MrpKey::Num2, &[JOYPAD_L3, JOYPAD_DOWN]),
+        (MrpKey::Num3, &[JOYPAD_L3, JOYPAD_LEFT]),
+        (MrpKey::Num4, &[JOYPAD_L3, JOYPAD_RIGHT]),
+        (MrpKey::Num5, &[JOYPAD_L3, JOYPAD_A]),
+        (MrpKey::Num6, &[JOYPAD_L3, JOYPAD_B]),
+        (MrpKey::Num7, &[JOYPAD_L3, JOYPAD_X]),
+        (MrpKey::Num8, &[JOYPAD_L3, JOYPAD_Y]),
+        (MrpKey::Num9, &[JOYPAD_L3, JOYPAD_START]),
+        (MrpKey::Num0, &[JOYPAD_L3, JOYPAD_L]),
+    ];
+
     #[test]
     fn joypad_uses_unified_retropad_layout() {
         for (id, guest) in [
@@ -1132,15 +1196,11 @@ mod tests {
             (JOYPAD_DOWN, MrpKey::Down),
             (JOYPAD_LEFT, MrpKey::Left),
             (JOYPAD_RIGHT, MrpKey::Right),
-            (JOYPAD_A, MrpKey::Ok),
-            (JOYPAD_B, MrpKey::Ok),
             (JOYPAD_START, MrpKey::Ok),
-            (JOYPAD_X, MrpKey::LeftSoft),
-            (JOYPAD_L, MrpKey::LeftSoft),
-            (JOYPAD_Y, MrpKey::RightSoft),
-            (JOYPAD_R, MrpKey::RightSoft),
-            (JOYPAD_L2, MrpKey::Star),
-            (JOYPAD_R2, MrpKey::Pound),
+            (JOYPAD_A, MrpKey::LeftSoft),
+            (JOYPAD_B, MrpKey::RightSoft),
+            (JOYPAD_X, MrpKey::Star),
+            (JOYPAD_Y, MrpKey::Pound),
         ] {
             assert_eq!(
                 pressed_keys(&pad_states(|pressed_id| pressed_id == id)),
@@ -1148,6 +1208,53 @@ mod tests {
                 "button {id} should map to {guest:?}"
             );
         }
+    }
+
+    #[test]
+    fn joypad_maps_every_guest_key_from_exactly_one_button_or_chord() {
+        assert_eq!(PAD_ROUTES.len(), PAD_KEYS.len());
+        let mut seen_keys = Vec::new();
+        let mut seen_combos: Vec<&[u32]> = Vec::new();
+        for &(guest, combo) in PAD_ROUTES {
+            assert!(
+                !seen_keys.contains(&guest),
+                "{guest:?} is mapped more than once"
+            );
+            assert!(
+                !seen_combos.contains(&combo),
+                "{combo:?} is mapped more than once"
+            );
+            seen_keys.push(guest);
+            seen_combos.push(combo);
+            assert_eq!(
+                pressed_keys(&pad_states(|id| combo.contains(&id))),
+                [guest],
+                "RetroPad {combo:?} should map to {guest:?}"
+            );
+        }
+        for key in PAD_KEYS {
+            assert!(
+                seen_keys.contains(&key),
+                "{key:?} not reachable from RetroPad"
+            );
+        }
+    }
+
+    #[test]
+    fn unused_joypad_buttons_produce_no_guest_key() {
+        for id in [JOYPAD_R, JOYPAD_SELECT, JOYPAD_L2, JOYPAD_R2, JOYPAD_R3] {
+            assert!(
+                pressed_keys(&pad_states(|pressed| pressed == id)).is_empty(),
+                "button {id} should be unused"
+            );
+            assert!(
+                pressed_keys(&pad_states(|pressed| pressed == JOYPAD_L3 || pressed == id))
+                    .is_empty(),
+                "L3 + button {id} should be unused"
+            );
+        }
+        assert!(pressed_keys(&pad_states(|id| id == JOYPAD_L)).is_empty());
+        assert!(pressed_keys(&pad_states(|id| id == JOYPAD_L3)).is_empty());
     }
 
     #[test]
@@ -1169,7 +1276,7 @@ mod tests {
 
     #[test]
     fn joypad_number_layer_maps_digits_and_suppresses_normal_keys() {
-        let layer = |id: u32| id == JOYPAD_SELECT;
+        let layer = |id: u32| id == JOYPAD_L3;
         for (id, digit) in [
             (JOYPAD_UP, MrpKey::Num1),
             (JOYPAD_DOWN, MrpKey::Num2),
@@ -1181,14 +1288,13 @@ mod tests {
             (JOYPAD_Y, MrpKey::Num8),
             (JOYPAD_START, MrpKey::Num9),
             (JOYPAD_L, MrpKey::Num0),
-            (JOYPAD_R, MrpKey::Num0),
         ] {
             assert_eq!(
                 pressed_keys(&pad_states(
                     |pressed_id| layer(pressed_id) || pressed_id == id
                 )),
                 [digit],
-                "Select + button {id} should map to {digit:?}"
+                "L3 + button {id} should map to {digit:?}"
             );
         }
         assert!(pressed_keys(&pad_states(layer)).is_empty());
@@ -1196,62 +1302,221 @@ mod tests {
             pressed_keys(&pad_states(|id| layer(id) || id == JOYPAD_X)),
             [MrpKey::Num7]
         );
+        assert_eq!(
+            pressed_keys(&pad_states(|id| layer(id) || id == JOYPAD_A)),
+            [MrpKey::Num5]
+        );
+    }
+
+    fn keyboard_only(is_pressed: impl Fn(u32) -> bool) -> Vec<(MrpKey, bool)> {
+        keyboard_key_states(is_pressed)
     }
 
     #[test]
-    fn joypad_covers_every_guest_key() {
-        let buttons = [
-            JOYPAD_UP,
-            JOYPAD_DOWN,
-            JOYPAD_LEFT,
-            JOYPAD_RIGHT,
-            JOYPAD_A,
-            JOYPAD_B,
-            JOYPAD_X,
-            JOYPAD_Y,
-            JOYPAD_START,
-            JOYPAD_SELECT,
-            JOYPAD_L,
-            JOYPAD_R,
-            JOYPAD_L2,
-            JOYPAD_R2,
-        ];
-        let mut reached = Vec::new();
-        for button in buttons {
-            for states in [
-                pad_states(|id| id == button),
-                pad_states(|id| id == JOYPAD_SELECT || id == button),
-            ] {
-                for key in pressed_keys(&states) {
-                    if !reached.contains(&key) {
-                        reached.push(key);
-                    }
-                }
-            }
+    fn keyboard_mapping_matches_the_standalone_layout() {
+        for (keysym, guest) in [
+            (RETROK_X, MrpKey::LeftSoft),
+            (RETROK_Z, MrpKey::RightSoft),
+            (RETROK_S, MrpKey::Star),
+            (RETROK_A, MrpKey::Pound),
+            (RETROK_RETURN, MrpKey::Ok),
+            (RETROK_UP, MrpKey::Up),
+            (RETROK_DOWN, MrpKey::Down),
+            (RETROK_LEFT, MrpKey::Left),
+            (RETROK_RIGHT, MrpKey::Right),
+        ] {
+            assert_eq!(
+                pressed_keys(&keyboard_only(|key| key == keysym)),
+                [guest],
+                "keysym {keysym} should map to {guest:?}"
+            );
         }
-        for key in PAD_KEYS {
-            assert!(
-                reached.contains(&key),
-                "{key:?} not reachable from RetroPad"
+        for digit in 0..=9u32 {
+            let guest = match digit {
+                0 => MrpKey::Num0,
+                1 => MrpKey::Num1,
+                2 => MrpKey::Num2,
+                3 => MrpKey::Num3,
+                4 => MrpKey::Num4,
+                5 => MrpKey::Num5,
+                6 => MrpKey::Num6,
+                7 => MrpKey::Num7,
+                8 => MrpKey::Num8,
+                _ => MrpKey::Num9,
+            };
+            assert_eq!(
+                pressed_keys(&keyboard_only(|key| key == RETROK_0 + digit)),
+                [guest]
             );
         }
     }
 
     #[test]
-    fn input_descriptors_cover_retropad_and_pointer() {
+    fn keyboard_assigns_each_guest_key_exactly_one_keysym() {
+        const KEYBOARD_ROUTES: &[(MrpKey, u32)] = &[
+            (MrpKey::Up, RETROK_UP),
+            (MrpKey::Down, RETROK_DOWN),
+            (MrpKey::Left, RETROK_LEFT),
+            (MrpKey::Right, RETROK_RIGHT),
+            (MrpKey::Ok, RETROK_RETURN),
+            (MrpKey::LeftSoft, RETROK_X),
+            (MrpKey::RightSoft, RETROK_Z),
+            (MrpKey::Star, RETROK_S),
+            (MrpKey::Pound, RETROK_A),
+            (MrpKey::Num0, RETROK_0),
+            (MrpKey::Num1, RETROK_1),
+            (MrpKey::Num2, RETROK_2),
+            (MrpKey::Num3, RETROK_3),
+            (MrpKey::Num4, RETROK_4),
+            (MrpKey::Num5, RETROK_5),
+            (MrpKey::Num6, RETROK_6),
+            (MrpKey::Num7, RETROK_7),
+            (MrpKey::Num8, RETROK_8),
+            (MrpKey::Num9, RETROK_9),
+        ];
+        assert_eq!(KEYBOARD_ROUTES.len(), PAD_KEYS.len());
+        let mut seen_keys = Vec::new();
+        let mut seen_keysyms = Vec::new();
+        for &(guest, keysym) in KEYBOARD_ROUTES {
+            assert!(
+                !seen_keys.contains(&guest),
+                "{guest:?} is mapped more than once"
+            );
+            assert!(
+                !seen_keysyms.contains(&keysym),
+                "keysym {keysym} is mapped more than once"
+            );
+            seen_keys.push(guest);
+            seen_keysyms.push(keysym);
+            assert_eq!(
+                pressed_keys(&keyboard_only(|key| key == keysym)),
+                [guest],
+                "keysym {keysym} should map to {guest:?}"
+            );
+        }
+        for key in PAD_KEYS {
+            assert!(
+                seen_keys.contains(&key),
+                "{key:?} not reachable from the keyboard"
+            );
+        }
+        assert!(
+            pressed_keys(&keyboard_only(|key| key == RETROK_W)).is_empty(),
+            "keysym {RETROK_W} should be unused"
+        );
+    }
+
+    #[test]
+    fn retroarch_default_keyboard_bindings_agree_with_keyboard_table() {
+        for (keysym, pad_button, guest) in [
+            (RETROK_X, JOYPAD_A, MrpKey::LeftSoft),
+            (RETROK_Z, JOYPAD_B, MrpKey::RightSoft),
+            (RETROK_S, JOYPAD_X, MrpKey::Star),
+            (RETROK_A, JOYPAD_Y, MrpKey::Pound),
+            (RETROK_UP, JOYPAD_UP, MrpKey::Up),
+            (RETROK_DOWN, JOYPAD_DOWN, MrpKey::Down),
+            (RETROK_LEFT, JOYPAD_LEFT, MrpKey::Left),
+            (RETROK_RIGHT, JOYPAD_RIGHT, MrpKey::Right),
+            (RETROK_RETURN, JOYPAD_START, MrpKey::Ok),
+        ] {
+            assert_eq!(
+                pressed_keys(&keyboard_only(|key| key == keysym)),
+                [guest],
+                "keyboard {keysym} should map to {guest:?}"
+            );
+            assert_eq!(
+                pressed_keys(&pad_states(|id| id == pad_button)),
+                [guest],
+                "RetroPad {pad_button} should map to {guest:?}"
+            );
+            assert_eq!(
+                pressed_keys(&combined_key_states(
+                    |id| id == pad_button,
+                    |_, _| 0,
+                    |key| key == keysym,
+                )),
+                [guest],
+                "pressing {keysym} through both routes should still yield {guest:?}"
+            );
+        }
+
+        // RetroArch binds Q to RetroPad L, which is unused on its own.
+        assert!(pressed_keys(&keyboard_only(|key| key == RETROK_Q)).is_empty());
+        assert!(pressed_keys(&pad_states(|id| id == JOYPAD_L)).is_empty());
+        assert!(pressed_keys(&combined_key_states(
+            |id| id == JOYPAD_L,
+            |_, _| 0,
+            |key| key == RETROK_Q,
+        ))
+        .is_empty());
+    }
+
+    #[test]
+    fn combined_input_is_the_union_of_retropad_and_keyboard() {
+        let states = combined_key_states(
+            |id| id == JOYPAD_START || id == JOYPAD_A,
+            |_, _| 0,
+            |key| key == RETROK_S || key == RETROK_UP,
+        );
+        assert_eq!(
+            pressed_keys(&states),
+            [MrpKey::Up, MrpKey::Ok, MrpKey::LeftSoft, MrpKey::Star]
+        );
+
+        // The same guest key from both routes stays a single entry.
+        let states = combined_key_states(|id| id == JOYPAD_A, |_, _| 0, |key| key == RETROK_X);
+        assert_eq!(pressed_keys(&states), [MrpKey::LeftSoft]);
+    }
+
+    #[test]
+    fn input_descriptors_cover_used_retropad_buttons_and_pointer() {
         let descriptors = input_descriptors();
         let terminator = descriptors.last().unwrap();
         assert!(terminator.description.is_null());
         assert_eq!(terminator.device, DEVICE_NONE);
-        assert!(descriptors
+
+        let mut pad_ids: Vec<u32> = descriptors
             .iter()
-            .any(|descriptor| descriptor.device == DEVICE_POINTER));
-        for (id, _, _) in JOYPAD_MAP {
-            assert!(descriptors.iter().any(|descriptor| descriptor.id == *id));
+            .filter(|descriptor| descriptor.device == DEVICE_JOYPAD)
+            .map(|descriptor| descriptor.id)
+            .collect();
+        pad_ids.sort_unstable();
+        assert_eq!(
+            pad_ids,
+            [
+                JOYPAD_B,
+                JOYPAD_Y,
+                JOYPAD_START,
+                JOYPAD_UP,
+                JOYPAD_DOWN,
+                JOYPAD_LEFT,
+                JOYPAD_RIGHT,
+                JOYPAD_A,
+                JOYPAD_X,
+                JOYPAD_L,
+                JOYPAD_L3,
+            ]
+        );
+        for (id, _) in JOYPAD_MAP {
+            assert!(pad_ids.contains(id));
+        }
+        for unused in [JOYPAD_SELECT, JOYPAD_R, JOYPAD_L2, JOYPAD_R2, JOYPAD_R3] {
+            assert!(!pad_ids.contains(&unused));
         }
         assert!(descriptors
             .iter()
-            .any(|descriptor| descriptor.id == JOYPAD_SELECT));
+            .any(|descriptor| descriptor.device == DEVICE_POINTER));
+
+        let mut descriptions: Vec<String> = descriptors
+            .iter()
+            .filter(|descriptor| !descriptor.description.is_null())
+            .map(|descriptor| unsafe { CStr::from_ptr(descriptor.description) })
+            .map(|description| description.to_string_lossy().into_owned())
+            .collect();
+        let total = descriptions.len();
+        descriptions.sort_unstable();
+        descriptions.dedup();
+        assert_eq!(descriptions.len(), total, "descriptor descriptions repeat");
     }
 
     #[test]

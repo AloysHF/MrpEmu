@@ -1,34 +1,35 @@
 //! Standalone keyboard-to-guest-key mapping.
 //!
-//! The layout and `--remap GUEST_KEY:KEY` syntax match CoolbarEmu: arrows
-//! move, Enter confirms, Z/X are the soft keys, the number row drives the
-//! digits, and the number pad supplies `*` and `#`.
+//! The layout and `--remap GUEST_KEY:KEY` syntax match the libretro core's
+//! direct keyboard table: arrows move, Enter confirms, X and Z are the soft
+//! keys, S is `*`, A is `#`, and the number row drives the digits. Every
+//! guest key has exactly one host key and there are no alias bindings.
 
 use std::str::FromStr;
 
 use minifb::Key;
 use mrpemu_core::MrpKey;
 
-const DEFAULT_KEY_MAP: &[(MrpKey, &[Key])] = &[
-    (MrpKey::Num0, &[Key::Key0]),
-    (MrpKey::Num1, &[Key::Key1]),
-    (MrpKey::Num2, &[Key::Key2]),
-    (MrpKey::Num3, &[Key::Key3]),
-    (MrpKey::Num4, &[Key::Key4]),
-    (MrpKey::Num5, &[Key::Key5]),
-    (MrpKey::Num6, &[Key::Key6]),
-    (MrpKey::Num7, &[Key::Key7]),
-    (MrpKey::Num8, &[Key::Key8]),
-    (MrpKey::Num9, &[Key::Key9]),
-    (MrpKey::LeftSoft, &[Key::Z]),
-    (MrpKey::RightSoft, &[Key::X]),
-    (MrpKey::Ok, &[Key::Enter]),
-    (MrpKey::Left, &[Key::Left]),
-    (MrpKey::Right, &[Key::Right]),
-    (MrpKey::Up, &[Key::Up]),
-    (MrpKey::Down, &[Key::Down]),
-    (MrpKey::Star, &[Key::NumPadAsterisk]),
-    (MrpKey::Pound, &[Key::NumPadSlash]),
+const DEFAULT_KEY_MAP: &[(MrpKey, Key)] = &[
+    (MrpKey::Num0, Key::Key0),
+    (MrpKey::Num1, Key::Key1),
+    (MrpKey::Num2, Key::Key2),
+    (MrpKey::Num3, Key::Key3),
+    (MrpKey::Num4, Key::Key4),
+    (MrpKey::Num5, Key::Key5),
+    (MrpKey::Num6, Key::Key6),
+    (MrpKey::Num7, Key::Key7),
+    (MrpKey::Num8, Key::Key8),
+    (MrpKey::Num9, Key::Key9),
+    (MrpKey::LeftSoft, Key::X),
+    (MrpKey::RightSoft, Key::Z),
+    (MrpKey::Ok, Key::Enter),
+    (MrpKey::Left, Key::Left),
+    (MrpKey::Right, Key::Right),
+    (MrpKey::Up, Key::Up),
+    (MrpKey::Down, Key::Down),
+    (MrpKey::Star, Key::S),
+    (MrpKey::Pound, Key::A),
 ];
 
 /// Every guest key driven by the standalone keyboard and gamepad.
@@ -88,22 +89,18 @@ impl FromStr for RemapSpec {
 /// Maps host keyboard state onto guest keys using the default table plus
 /// any user-supplied remappings.
 pub(crate) struct KeyboardMapper {
-    mappings: Vec<(MrpKey, Vec<Key>)>,
+    mappings: Vec<(MrpKey, Key)>,
 }
 
 impl KeyboardMapper {
     pub(crate) fn new(remappings: &[RemapSpec]) -> Self {
-        let mut mappings: Vec<(MrpKey, Vec<Key>)> = DEFAULT_KEY_MAP
-            .iter()
-            .map(|&(guest_key, keys)| (guest_key, keys.to_vec()))
-            .collect();
+        let mut mappings = DEFAULT_KEY_MAP.to_vec();
         for remapping in remappings {
-            if let Some((_, keys)) = mappings
+            if let Some((_, key)) = mappings
                 .iter_mut()
                 .find(|(guest_key, _)| *guest_key == remapping.guest_key)
             {
-                keys.clear();
-                keys.push(remapping.key);
+                *key = remapping.key;
             }
         }
         Self { mappings }
@@ -112,8 +109,8 @@ impl KeyboardMapper {
     /// Guest keys currently held on the host keyboard.
     pub(crate) fn pressed_keys(&self, is_key_down: impl Fn(Key) -> bool) -> Vec<MrpKey> {
         let mut keys = Vec::new();
-        for &(guest_key, ref host_keys) in &self.mappings {
-            if host_keys.iter().any(|&key| is_key_down(key)) {
+        for &(guest_key, host_key) in &self.mappings {
+            if is_key_down(host_key) {
                 keys.push(guest_key);
             }
         }
@@ -332,15 +329,74 @@ mod tests {
     }
 
     #[test]
-    fn default_mapping_covers_all_guest_keys() {
+    fn default_mapping_assigns_each_guest_key_exactly_one_host_key() {
+        assert_eq!(DEFAULT_KEY_MAP.len(), ALL_GUEST_KEYS.len());
+        let mut guests = Vec::new();
+        let mut host_keys = Vec::new();
+        for &(guest, key) in DEFAULT_KEY_MAP {
+            assert!(
+                !guests.contains(&guest),
+                "{guest:?} is mapped to more than one host key"
+            );
+            assert!(
+                !host_keys.contains(&key),
+                "{key:?} is mapped to more than one guest key"
+            );
+            guests.push(guest);
+            host_keys.push(key);
+        }
+        for guest in ALL_GUEST_KEYS {
+            assert!(guests.contains(&guest), "{guest:?} is not mapped");
+        }
+    }
+
+    #[test]
+    fn default_mapping_matches_the_documented_layout() {
         let mapper = KeyboardMapper::new(&[]);
-        assert_eq!(
-            mapper.pressed_keys(|_| true),
-            DEFAULT_KEY_MAP
-                .iter()
-                .map(|&(guest_key, _)| guest_key)
-                .collect::<Vec<_>>()
-        );
+        for (key, guest) in [
+            (Key::Up, MrpKey::Up),
+            (Key::Down, MrpKey::Down),
+            (Key::Left, MrpKey::Left),
+            (Key::Right, MrpKey::Right),
+            (Key::Enter, MrpKey::Ok),
+            (Key::X, MrpKey::LeftSoft),
+            (Key::Z, MrpKey::RightSoft),
+            (Key::S, MrpKey::Star),
+            (Key::A, MrpKey::Pound),
+            (Key::Key0, MrpKey::Num0),
+            (Key::Key1, MrpKey::Num1),
+            (Key::Key2, MrpKey::Num2),
+            (Key::Key3, MrpKey::Num3),
+            (Key::Key4, MrpKey::Num4),
+            (Key::Key5, MrpKey::Num5),
+            (Key::Key6, MrpKey::Num6),
+            (Key::Key7, MrpKey::Num7),
+            (Key::Key8, MrpKey::Num8),
+            (Key::Key9, MrpKey::Num9),
+        ] {
+            assert_eq!(
+                mapper.pressed_keys(|pressed| pressed == key),
+                [guest],
+                "{key:?} should map to {guest:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn unused_host_keys_produce_no_guest_key() {
+        let mapper = KeyboardMapper::new(&[]);
+        for key in [
+            Key::W,
+            Key::RightShift,
+            Key::Q,
+            Key::NumPadAsterisk,
+            Key::NumPadSlash,
+        ] {
+            assert!(
+                mapper.pressed_keys(|pressed| pressed == key).is_empty(),
+                "{key:?} should be unused"
+            );
+        }
     }
 
     #[test]

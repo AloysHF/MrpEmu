@@ -26,6 +26,7 @@ pub const LOG_ERROR: u32 = 3;
 pub const PIXEL_FORMAT_RGB565: u32 = 2;
 pub const DEVICE_NONE: u32 = 0;
 pub const DEVICE_JOYPAD: u32 = 1;
+pub const DEVICE_KEYBOARD: u32 = 3;
 pub const DEVICE_ANALOG: u32 = 5;
 pub const DEVICE_POINTER: u32 = 6;
 
@@ -43,11 +44,36 @@ pub const JOYPAD_L: u32 = 10;
 pub const JOYPAD_R: u32 = 11;
 pub const JOYPAD_L2: u32 = 12;
 pub const JOYPAD_R2: u32 = 13;
+pub const JOYPAD_L3: u32 = 14;
+pub const JOYPAD_R3: u32 = 15;
 
 pub const ANALOG_INDEX_LEFT: u32 = 0;
 pub const ANALOG_INDEX_RIGHT: u32 = 1;
 pub const ANALOG_X: u32 = 0;
 pub const ANALOG_Y: u32 = 1;
+
+/// Keyboard keysyms used by `RETRO_DEVICE_KEYBOARD` (SDL 1.2-compatible).
+pub const RETROK_RETURN: u32 = 13;
+pub const RETROK_0: u32 = 48;
+pub const RETROK_1: u32 = 49;
+pub const RETROK_2: u32 = 50;
+pub const RETROK_3: u32 = 51;
+pub const RETROK_4: u32 = 52;
+pub const RETROK_5: u32 = 53;
+pub const RETROK_6: u32 = 54;
+pub const RETROK_7: u32 = 55;
+pub const RETROK_8: u32 = 56;
+pub const RETROK_9: u32 = 57;
+pub const RETROK_A: u32 = 97;
+pub const RETROK_Q: u32 = 113;
+pub const RETROK_S: u32 = 115;
+pub const RETROK_W: u32 = 119;
+pub const RETROK_X: u32 = 120;
+pub const RETROK_Z: u32 = 122;
+pub const RETROK_UP: u32 = 273;
+pub const RETROK_DOWN: u32 = 274;
+pub const RETROK_RIGHT: u32 = 275;
+pub const RETROK_LEFT: u32 = 276;
 
 /// `RETRO_ENVIRONMENT_GET_VARIABLE` / `RETRO_ENVIRONMENT_SET_VARIABLES`
 /// payload: the core fills `key` (for reads, pointing at core-owned text);
