@@ -19,6 +19,8 @@ use mrpemu_core::cfunction::{reset_instruction_counter, set_instruction_budget};
 use mrpemu_core::emulator::FRAME_RATE;
 use mrpemu_core::save_state;
 use mrpemu_core::virtual_keypad::{self, KeypadHold, Layout};
+
+mod gamepad;
 use mrpemu_core::{MrpKey, MrpMachine};
 
 /// Guest instruction budget shared by boot and all headless frames. Matches
@@ -475,6 +477,7 @@ fn main() -> Result<()> {
     let frame_duration = Duration::from_secs_f64(1.0 / FRAME_RATE);
     let mut elapsed = Duration::ZERO;
     let mut keypad_hold = KeypadHold::default();
+    let mut gamepad = gamepad::GamepadMapper::new();
 
     while window.is_open() {
         let editing = machine.is_editing();
@@ -490,11 +493,15 @@ fn main() -> Result<()> {
             }
         }
         let held = window.get_keys();
+        let pad_keys = gamepad.pressed_keys();
         for (host, guest) in KEY_MAP {
+            let pad = pad_keys.contains(guest);
             let pressed = if editing && *guest == MrpKey::RightSoft {
                 escape
+            } else if editing {
+                *guest == MrpKey::Ok && (held.contains(host) || pad)
             } else {
-                (!editing || *guest == MrpKey::Ok) && held.contains(host)
+                held.contains(host) || pad
             };
             if pressed {
                 machine.input_mut().press(*guest);

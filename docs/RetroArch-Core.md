@@ -63,13 +63,17 @@ RetroPad input.
 
 | Phone input | RetroPad |
 | --- | --- |
-| Direction keys | D-pad |
-| OK | A |
-| Left soft key | B |
-| Right soft key | X |
-| Digit 0 | Y |
-| Star | Select |
-| Pound | Start |
+| Direction keys | D-pad, left/right sticks |
+| OK | A / B / Start |
+| Left soft key | X / L |
+| Right soft key | Y / R |
+| `*` | L2 |
+| `#` | R2 |
+| Digits 0–9 | Hold Select + D-pad/sticks (1–4 up, down, left, right), A/B/X/Y (5–8), Start (9), L/R (0) |
+
+Select is a pure modifier: while held the normal pad keys are suppressed and
+the chords type the numeric keypad. The input descriptors registered with the
+frontend expose the same layout.
 
 ## Core Options
 

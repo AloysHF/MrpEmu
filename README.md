@@ -67,9 +67,11 @@ MrpEmu uses the `mrpemu` command, crates and libretro core identifiers.
   option in RetroArch scale every decoded format live (the guest's own
   volume command routes into the same control)
 - **Standalone desktop frontend** — the `mrpemu` binary (minifb): loads an
-  `.mrp` file and opens a scaled window
+  `.mrp` file and opens a scaled window; keyboard and physical gamepad input
+  use the same RetroPad layout as the libretro core
 - **Libretro core** — `mrpemu_libretro` presents RGB565 game frames and maps
-  RetroPad controls and touchscreen or mouse input to the phone
+  RetroPad controls (including analog sticks and the Select number layer) and
+  touchscreen or mouse input to the phone
 - **Shared audio** — plays Standard MIDI Files, PCM WAV, MP3, and AMR-NB in the desktop, libretro, and EmulatorJS builds
 
 ### Planned (Roadmap)
@@ -178,7 +180,7 @@ crates/
 - **`mrpemu-core`** — package parsing, MiniJ and ARM/Thumb execution, the
   `mrc_` service bridge, the framebuffer, phone input, and guest storage.
 - **`mrpemu`** — the standalone desktop frontend: command line, window loop,
-  keyboard and mouse input.
+  keyboard, physical gamepad and mouse input.
 - **`mrpemu-libretro`** — content loading, video, and input for RetroArch
   and other libretro frontends.
 

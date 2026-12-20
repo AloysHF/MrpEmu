@@ -158,6 +158,23 @@ The desktop keyboard maps to the phone keypad as follows.
 When an application opens a text editor, type with the desktop keyboard.
 Use Backspace to erase, Enter to confirm, and Escape to cancel.
 
+A connected physical gamepad uses the same RetroPad layout as the libretro
+core. Keyboard, gamepad and the optional keypad dock combine as a logical OR
+per guest key:
+
+| Phone input | RetroPad |
+| --- | --- |
+| Direction pad | D-pad, left/right sticks |
+| OK / confirm | A / B / Start |
+| Left soft key | X / L |
+| Right soft key | Y / R |
+| `*` | L2 |
+| `#` | R2 |
+| Digits 0–9 | Hold Select + D-pad/sticks (1–4 up, down, left, right), A/B/X/Y (5–8), Start (9), L/R (0) |
+
+Select is a pure modifier: while held the normal pad keys are suppressed and
+the chords type the numeric keypad.
+
 ### Virtual keypad
 
 `--virtual-keypad` docks a phone-shaped keypad below the game screen and
