@@ -332,7 +332,7 @@ fn input_descriptors() -> Vec<InputDescriptor> {
         device: DEVICE_POINTER,
         index: 0,
         id: POINTER_PRESSED,
-        description: c"On-Screen Keypad / Touch".as_ptr(),
+        description: c"Touch / Virtual Keypad".as_ptr(),
     });
     descriptors.push(InputDescriptor {
         port: 0,
