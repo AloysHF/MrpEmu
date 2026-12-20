@@ -123,9 +123,9 @@
       "title": "cs反恐-沙漠之狐破解版",
       "screen": "240×320",
       "image": "images/hot/cs反恐-沙漠之狐破解版.png",
-      "status": "Blocked (network)",
+      "status": "Boots only",
       "capture": "200f + 6×lsk",
-      "note": "连接服务器失败 (server connection failed) with a 返回 softkey."
+      "note": "The entry no longer attempts the network; the capture shows the application's own startup screen."
     },
     {
       "n": 6,
@@ -183,9 +183,9 @@
       "title": "七龙珠暴力格斗破解版",
       "screen": "240×320",
       "image": "images/hot/七龙珠暴力格斗破解版.png",
-      "status": "Blocked (network)",
+      "status": "Boots only",
       "capture": "200f + 6×lsk",
-      "note": "连接服务器失败 with a 返回 softkey."
+      "note": "The entry no longer attempts the network; the capture shows the application's own startup screen."
     },
     {
       "n": 12,
@@ -233,9 +233,9 @@
       "title": "上海滩风雨迷情",
       "screen": "240×320",
       "image": "images/hot/上海滩风雨迷情.png",
-      "status": "Blocked (network)",
+      "status": "Boots only",
       "capture": "200f + 6×lsk",
-      "note": "连接服务器失败 with a 返回 softkey."
+      "note": "The entry no longer attempts the network; the capture shows the application's own startup screen."
     },
     {
       "n": 17,
@@ -263,9 +263,9 @@
       "title": "倩女幽魂-媚妖情缘",
       "screen": "240×320",
       "image": "images/hot/倩女幽魂-媚妖情缘.png",
-      "status": "Blocked (network)",
+      "status": "Boots only",
       "capture": "200f + 6×lsk",
-      "note": "连接服务器失败 with a 返回 softkey."
+      "note": "The entry no longer attempts the network; the capture shows the application's own startup screen."
     },
     {
       "n": 20,
@@ -313,9 +313,9 @@
       "title": "劲爆摩托-破解版无rc",
       "screen": "240×320",
       "image": "images/hot/劲爆摩托-破解版无rc.png",
-      "status": "Blocked (network)",
-      "capture": "200f + 6×lsk",
-      "note": "连接服务器失败 on a download-notice page."
+      "status": "Boots only",
+      "capture": "1200f + 6×lsk + lsk/ok 700–900",
+      "note": "Title screen with 开始游戏; the payment-plugin download is answered by the offline simulator."
     },
     {
       "n": 25,
@@ -343,9 +343,9 @@
       "title": "南京颂歌街头霸王",
       "screen": "240×320",
       "image": "images/hot/南京颂歌街头霸王.png",
-      "status": "Blocked (network)",
+      "status": "Boots only",
       "capture": "200f + 6×lsk",
-      "note": "连接服务器失败 with a 返回 softkey."
+      "note": "The entry no longer attempts the network; the capture shows the application's own startup screen."
     },
     {
       "n": 28,
@@ -403,9 +403,9 @@
       "title": "名侦探柯南-南京颂歌（破解版）",
       "screen": "240×320",
       "image": "images/hot/名侦探柯南-南京颂歌（破解版）.png",
-      "status": "Blocked (network)",
+      "status": "Boots only",
       "capture": "200f + 6×lsk",
-      "note": "连接服务器失败 with a 返回 softkey."
+      "note": "The entry no longer attempts the network; the capture shows the application's own startup screen."
     },
     {
       "n": 34,
@@ -613,9 +613,9 @@
       "title": "怪物猎人",
       "screen": "240×320",
       "image": "images/hot/怪物猎人.png",
-      "status": "Blocked (network)",
+      "status": "Boots only",
       "capture": "200f + 6×lsk",
-      "note": "连接服务器失败 with a 返回 softkey."
+      "note": "The entry no longer attempts the network; the capture shows the application's own startup screen."
     },
     {
       "n": 55,
@@ -733,9 +733,9 @@
       "title": "星际争霸",
       "screen": "240×320",
       "image": "images/hot/星际争霸.png",
-      "status": "Blocked (network)",
-      "capture": "200f + 6×lsk",
-      "note": "连接服务器失败 with a 返回 softkey."
+      "status": "Boots only",
+      "capture": "600f + 6×lsk with --system-dir",
+      "note": "Title screen with 开始游戏 using the Flash engine plugin mounted from device files."
     },
     {
       "n": 67,
@@ -813,9 +813,9 @@
       "title": "梦幻西游-无敌战神",
       "screen": "240×320",
       "image": "images/hot/梦幻西游-无敌战神.png",
-      "status": "Blocked (network)",
+      "status": "Boots only",
       "capture": "200f + 6×lsk",
-      "note": "连接服务器失败 with a 返回 softkey."
+      "note": "The entry no longer attempts the network; the capture shows the application's own startup screen."
     },
     {
       "n": 75,
@@ -823,9 +823,9 @@
       "title": "植物僵尸2-破解版无rc",
       "screen": "240×320",
       "image": "images/hot/植物僵尸2-破解版无rc.png",
-      "status": "Blocked (network)",
-      "capture": "200f + 6×lsk",
-      "note": "连接服务器失败 on a download-notice page."
+      "status": "Partial",
+      "capture": "900f + 6×lsk + lsk/ok 700–800",
+      "note": "Lawn gameplay with HUD and planting controls; the payment-plugin download is answered by the offline simulator."
     },
     {
       "n": 76,
@@ -963,9 +963,9 @@
       "title": "西门庆Q传",
       "screen": "240×320",
       "image": "images/hot/西门庆Q传.png",
-      "status": "Blocked (network)",
+      "status": "Boots only",
       "capture": "200f + 6×lsk",
-      "note": "连接服务器失败 with a 返回 softkey."
+      "note": "The entry no longer attempts the network; the capture shows the application's own startup screen."
     },
     {
       "n": 90,
@@ -973,9 +973,9 @@
       "title": "让炮弹飞",
       "screen": "240×320",
       "image": "images/hot/让炮弹飞.png",
-      "status": "Blocked (network)",
+      "status": "Boots only",
       "capture": "200f + 6×lsk",
-      "note": "连接服务器失败 with a 返回 softkey."
+      "note": "The entry no longer attempts the network; the capture shows the application's own startup screen."
     },
     {
       "n": 91,
@@ -1103,9 +1103,9 @@
       "title": "龙剑江湖任务破解",
       "screen": "240×320",
       "image": "images/hot/龙剑江湖任务破解.png",
-      "status": "Blocked (network)",
+      "status": "Boots only",
       "capture": "200f + 6×lsk",
-      "note": "连接服务器失败 on a download-notice page."
+      "note": "The entry no longer attempts the network; the capture shows the application's own startup screen."
     },
     {
       "n": 104,
@@ -1123,9 +1123,9 @@
       "title": "龙珠之进化破解版",
       "screen": "240×320",
       "image": "images/hot/龙珠之进化破解版.png",
-      "status": "Blocked (network)",
+      "status": "Boots only",
       "capture": "200f + 6×lsk",
-      "note": "连接服务器失败 with a 返回 softkey."
+      "note": "The entry no longer attempts the network; the capture shows the application's own startup screen."
     }
   ];
 
