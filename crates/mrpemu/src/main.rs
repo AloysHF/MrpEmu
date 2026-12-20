@@ -19,6 +19,10 @@ use mrpemu_core::cfunction::{reset_instruction_counter, set_instruction_budget};
 use mrpemu_core::emulator::FRAME_RATE;
 use mrpemu_core::save_state;
 use mrpemu_core::virtual_keypad::{self, KeypadHold, Layout};
+
+mod gamepad;
+mod input;
+use input::{KeyboardMapper, RemapSpec};
 use mrpemu_core::{MrpKey, MrpMachine};
 
 /// Guest instruction budget shared by boot and all headless frames. Matches
@@ -97,6 +101,10 @@ struct Args {
     #[arg(long)]
     virtual_keypad: bool,
 
+    /// Remap a guest key in GUEST_KEY:KEY format.
+    #[arg(long = "remap", value_name = "GUEST_KEY:KEY")]
+    remappings: Vec<RemapSpec>,
+
     /// Enable debug logging.
     #[arg(short, long)]
     verbose: bool,
@@ -156,29 +164,6 @@ fn parse_presses(specs: &[String]) -> Result<Vec<Press>> {
     schedule.sort_by_key(|press| press.frame);
     Ok(schedule)
 }
-
-/// Host keys mapped to feature-phone keys.
-const KEY_MAP: &[(Key, MrpKey)] = &[
-    (Key::Up, MrpKey::Up),
-    (Key::Down, MrpKey::Down),
-    (Key::Left, MrpKey::Left),
-    (Key::Right, MrpKey::Right),
-    (Key::Enter, MrpKey::Ok),
-    (Key::Z, MrpKey::LeftSoft),
-    (Key::X, MrpKey::RightSoft),
-    (Key::Key0, MrpKey::Num0),
-    (Key::Key1, MrpKey::Num1),
-    (Key::Key2, MrpKey::Num2),
-    (Key::Key3, MrpKey::Num3),
-    (Key::Key4, MrpKey::Num4),
-    (Key::Key5, MrpKey::Num5),
-    (Key::Key6, MrpKey::Num6),
-    (Key::Key7, MrpKey::Num7),
-    (Key::Key8, MrpKey::Num8),
-    (Key::Key9, MrpKey::Num9),
-    (Key::NumPadAsterisk, MrpKey::Star),
-    (Key::NumPadSlash, MrpKey::Pound),
-];
 
 #[derive(Clone, Default)]
 struct WindowText(Rc<RefCell<String>>);
@@ -475,6 +460,8 @@ fn main() -> Result<()> {
     let frame_duration = Duration::from_secs_f64(1.0 / FRAME_RATE);
     let mut elapsed = Duration::ZERO;
     let mut keypad_hold = KeypadHold::default();
+    let keyboard = KeyboardMapper::new(&args.remappings);
+    let mut gamepad = gamepad::GamepadMapper::new();
 
     while window.is_open() {
         let editing = machine.is_editing();
@@ -489,17 +476,22 @@ fn main() -> Result<()> {
                 machine.backspace_edit_text();
             }
         }
-        let held = window.get_keys();
-        for (host, guest) in KEY_MAP {
-            let pressed = if editing && *guest == MrpKey::RightSoft {
+        let held = keyboard.pressed_keys(|key| window.is_key_down(key));
+        let pad_keys = gamepad.pressed_keys();
+        for guest in input::ALL_GUEST_KEYS {
+            let kb = held.contains(&guest);
+            let pad = pad_keys.contains(&guest);
+            let pressed = if editing && guest == MrpKey::RightSoft {
                 escape
+            } else if editing {
+                guest == MrpKey::Ok && (kb || pad)
             } else {
-                (!editing || *guest == MrpKey::Ok) && held.contains(host)
+                kb || pad
             };
             if pressed {
-                machine.input_mut().press(*guest);
+                machine.input_mut().press(guest);
             } else {
-                machine.input_mut().release(*guest);
+                machine.input_mut().release(guest);
             }
         }
 
@@ -683,6 +675,27 @@ mod tests {
         assert!(parse_presses(&["30".to_string()]).is_err());
         assert!(parse_presses(&["bad:ok".to_string()]).is_err());
         assert!(parse_presses(&["30:unknown".to_string()]).is_err());
+    }
+
+    #[test]
+    fn parses_key_remappings() {
+        let args = Args::try_parse_from([
+            "mrpemu",
+            "game.mrp",
+            "--remap",
+            "enter:space",
+            "--remap",
+            "up:w",
+        ])
+        .unwrap();
+
+        assert_eq!(args.remappings.len(), 2);
+        assert_eq!(args.remappings[0].to_string(), "enter:space");
+    }
+
+    #[test]
+    fn rejects_invalid_key_remappings() {
+        assert!(Args::try_parse_from(["mrpemu", "game.mrp", "--remap", "enter:escape"]).is_err());
     }
 
     #[test]

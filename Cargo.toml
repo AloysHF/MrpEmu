@@ -33,6 +33,7 @@ crc32fast = "1"           # Save-state integrity and content checksums
 unifont = "1.1"           # Embedded Unicode bitmap font (GBK/CJK glyph rendering)
 clap = { version = "4", features = ["derive"] }  # CLI argument parsing (standalone)
 minifb = "0.29"           # Window creation and pixel rendering (standalone)
+gilrs = "0.11"            # Physical gamepad polling (standalone)
 env_logger = "0.11"       # Log output to stderr (standalone)
 cpal = "0.18"             # Pure-Rust audio output (standalone)
 image = { version = "0.25", default-features = false, features = ["png"] } # Screenshot encoding (standalone)

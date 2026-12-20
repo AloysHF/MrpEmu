@@ -51,7 +51,8 @@ layout as the [standalone emulator](Standalone-Emulator.md#optional-device-files
   Resolution core option forces a size (applies after a reset). File and
   folder names are never used to guess a resolution.
 - Content reset with the original screen geometry
-- RetroPad input mapped to the phone keypad
+- RetroPad and keyboard (`RETRO_DEVICE_KEYBOARD`) input mapped to the phone
+  keypad
 - An on-screen phone keypad drawn below the guest screen (Virtual Phone
   Keypad core option)
 
@@ -63,13 +64,44 @@ RetroPad input.
 
 | Phone input | RetroPad |
 | --- | --- |
-| Direction keys | D-pad |
-| OK | A |
-| Left soft key | B |
-| Right soft key | X |
-| Digit 0 | Y |
-| Star | Select |
-| Pound | Start |
+| Direction keys | D-pad, left/right sticks |
+| OK | Start |
+| Left soft key | A |
+| Right soft key | B |
+| `*` | X |
+| `#` | Y |
+| Digits 0–9 | Hold L3 + D-pad/sticks (1–4 up, down, left, right), A/B/X/Y (5–8), Start (9), L (0) |
+
+L3 is a pure modifier: while held, the normal pad keys are suppressed and the
+chords type the numeric keypad; L3 alone sends no key. L is only used for `0`
+inside the number layer. R, Select, L2, R2, and R3 are unused and have no
+alias mappings. The input descriptors registered with the frontend expose the
+same layout.
+
+### Keyboard
+
+Keyboard input is polled through `RETRO_DEVICE_KEYBOARD` and mirrors the
+standalone default layout:
+
+| Host key | Guest key |
+| --- | --- |
+| `0`–`9` | Digits 0–9 |
+| Arrow keys | Direction keys |
+| `X` | Left soft key |
+| `Z` | Right soft key |
+| `S` | `*` |
+| `A` | `#` |
+| `Enter` | OK |
+
+Each guest key has exactly one host key. `W` and right Shift are unbound, and
+the numpad `*` and `/` keys are no longer used; there are no alias keys.
+
+RetroArch's default keyboard-to-RetroPad bindings agree with this table:
+`X`→A→left soft, `Z`→B→right soft, `S`→X→`*`, `A`→Y→`#`, `Q`→L (unused on
+its own), `Enter`→Start→OK, and the arrow keys→D-pad. Because both routes
+produce the same guest key, one physical key never fires two different guest
+keys and no conflict resolution is needed. RetroPad, keyboard and the
+on-screen keypad combine as a logical OR per guest key.
 
 ## Core Options
 

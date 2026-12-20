@@ -50,6 +50,7 @@ mrpemu [OPTIONS] <MRP_PATH>
 | `--screenshot-frames <COUNT>` | integer | Number of frames to run before capturing. Defaults to 200. |
 | `--press <FRAME:KEY>` | text | Scripted key press at an exact frame; repeatable. Headless and screenshot runs only. |
 | `--virtual-keypad` | flag | Show an interactive phone keypad below the game screen. The window grows by the keypad height and clicks in the keypad press the guest keys. |
+| `--remap <GUEST_KEY:KEY>` | `GUEST_KEY:KEY` | Remap a guest key to a host key. Repeatable. |
 | `--volume <0-100>` | integer | Playback volume in percent. Defaults to 100; values above 100 fail the parse. |
 | `--persist-dir <DIR>` | path | Directory where guest-created files persist between runs. Loaded before the first frame and flushed when the run ends. |
 | `--load-state <PATH>` | path | Restore a machine snapshot before the first frame. The snapshot must have been saved for this package. |
@@ -148,15 +149,51 @@ The desktop keyboard maps to the phone keypad as follows.
 | --- | --- |
 | Direction pad | Arrow keys |
 | OK / confirm | Enter |
-| Left soft key | Z |
-| Right soft key | X |
+| Left soft key | X |
+| Right soft key | Z |
+| `*` | S |
+| `#` | A |
 | Digits | 0–9 |
-| `*` | Numpad `*` |
-| `#` | Numpad `/` |
 | Exit | Escape |
+
+Each guest key has exactly one keyboard key. `W`, right Shift, and the
+numpad `*` and `/` keys are unbound; there are no alias keys.
 
 When an application opens a text editor, type with the desktop keyboard.
 Use Backspace to erase, Enter to confirm, and Escape to cancel.
+
+The `--remap` option rebinds a guest key to any host key using
+`GUEST_KEY:KEY` syntax. Guest key names are `0`–`9`, `q` (left soft key),
+`e` (right soft key), `enter` (OK), `left`, `right`, `up`, `down`, `n`
+(`*`), and `m` (`#`); host keys use names such as `space`, `x`, `f1`, or
+`backspace`. Escape is always reserved for exiting:
+
+```bash
+# Confirm with Space instead of Enter
+mrpemu path/to/app.mrp --remap enter:space
+
+# Move the direction keys to IJKL and confirm with Space
+mrpemu path/to/app.mrp --remap up:i --remap down:k --remap left:j --remap right:l --remap enter:space
+```
+
+A connected physical gamepad uses the same RetroPad layout as the libretro
+core. Keyboard, gamepad and the optional keypad dock combine as a logical OR
+per guest key:
+
+| Phone input | RetroPad |
+| --- | --- |
+| Direction pad | D-pad, left/right sticks |
+| OK / confirm | Start |
+| Left soft key | A (South) |
+| Right soft key | B (East) |
+| `*` | X (North) |
+| `#` | Y (West) |
+| Digits 0–9 | Hold L3 (left stick click) + D-pad/sticks (1–4 up, down, left, right), A/B/X/Y (5–8), Start (9), L (0) |
+
+L3 is a pure modifier: while held, the normal pad keys are suppressed and the
+chords type the numeric keypad; L3 alone sends no key. L is only used for `0`
+inside the number layer. R, Select, L2, R2, and R3 are unused and have no
+alias mappings.
 
 ### Virtual keypad
 

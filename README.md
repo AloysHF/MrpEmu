@@ -52,6 +52,7 @@ MrpEmu uses the `mrpemu` command, crates and libretro core identifiers.
 - **Virtual phone keypad** — an on-screen phone keypad drawn below the guest
   screen (`--virtual-keypad` on desktop, `Virtual Phone Keypad` core option
   in RetroArch), so the keypad keys are clickable without a physical keyboard
+- **Key remapping** — rebind any guest key to any host key (`--remap`)
 - **In-memory guest filesystem** — packaged and session-created files,
   including resources from guest-loaded RAM packages and optional device files
 - **Guest file persistence and save states** — guest-created files persist to
@@ -67,9 +68,12 @@ MrpEmu uses the `mrpemu` command, crates and libretro core identifiers.
   option in RetroArch scale every decoded format live (the guest's own
   volume command routes into the same control)
 - **Standalone desktop frontend** — the `mrpemu` binary (minifb): loads an
-  `.mrp` file and opens a scaled window
+  `.mrp` file and opens a scaled window; keyboard and physical gamepad input
+  use the same key mapping as the libretro core
 - **Libretro core** — `mrpemu_libretro` presents RGB565 game frames and maps
-  RetroPad controls and touchscreen or mouse input to the phone
+  RetroPad controls (including analog sticks and the L3 number layer),
+  keyboard input (`RETRO_DEVICE_KEYBOARD`) and touchscreen or mouse input to
+  the phone
 - **Shared audio** — plays Standard MIDI Files, PCM WAV, MP3, and AMR-NB in the desktop, libretro, and EmulatorJS builds
 
 ### Planned (Roadmap)
@@ -87,6 +91,8 @@ cargo run --release -p mrpemu -- path/to/app.mrp
 
 Use `--system-dir path/to/device-files` to load optional Mythroad plugins
 and fonts. For RetroArch, use its configured System/BIOS directory.
+Use `--remap GUEST_KEY:KEY` (repeatable, e.g. `--remap enter:space`) to
+rebind a guest key in the standalone window.
 
 Headless runs and PNG captures do not open a window. The command below runs
 200 deterministic frames and saves the presented frame:
@@ -178,7 +184,7 @@ crates/
 - **`mrpemu-core`** — package parsing, MiniJ and ARM/Thumb execution, the
   `mrc_` service bridge, the framebuffer, phone input, and guest storage.
 - **`mrpemu`** — the standalone desktop frontend: command line, window loop,
-  keyboard and mouse input.
+  keyboard, physical gamepad and mouse input.
 - **`mrpemu-libretro`** — content loading, video, and input for RetroArch
   and other libretro frontends.
 
