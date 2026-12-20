@@ -109,12 +109,12 @@ $recipes = @{
     "劲爆摩托-破解版无rc" = @{ Frames = 1200; Press = @("30:lsk", "60:lsk", "90:lsk", "120:lsk", "150:lsk", "180:lsk", "700:lsk", "750:lsk", "800:ok", "900:ok") }
 
     # Titles whose first key starts a synchronous SDK check. The check
-    # completes inside the key handler, the vendor logo and the sound prompt
-    # follow, and the second press dismisses the prompt: capture the title
-    # art instead of the logo.
-    "斯芬克斯神兽传说3(破解版)" = @{ Frames = 660; Press = @("30:lsk", "620:lsk") }
-    "新神兽传说使命召唤(破解版)" = @{ Frames = 800; Press = @("30:lsk", "620:lsk") }
-    "新神兽传说使命召唤" = @{ Frames = 800; Press = @("30:lsk", "620:lsk") }
+    # completes inside the key handler and the vendor logo and the sound
+    # prompt follow; the later presses pass the prompt and start a game, so
+    # the capture shows gameplay instead of the logo.
+    "斯芬克斯神兽传说3(破解版)" = @{ Frames = 900; Press = @("30:lsk", "620:lsk", "660:lsk", "700:ok", "740:lsk", "800:rsk") }
+    "新神兽传说使命召唤(破解版)" = @{ Frames = 1100; Press = @("30:lsk", "620:lsk", "900:ok", "1000:ok") }
+    "新神兽传说使命召唤" = @{ Frames = 1100; Press = @("30:lsk", "620:lsk", "900:ok", "1000:ok") }
 }
 
 $games = @(Get-ChildItem -LiteralPath $GameDirectory -Recurse -File |

@@ -2102,9 +2102,11 @@ impl Guest {
                 let Some(index) = self.find_file(&name, false) else {
                     return MR_FAILED;
                 };
-                // Preserve the backing object for handles already open.
+                // Preserve the backing object for handles already open. The
+                // dirty mark is keyed by the stored spelling.
+                let stored = self.files[index].0.clone();
                 self.files[index].0.clear();
-                self.dirty_files.remove(&name);
+                self.dirty_files.remove(&stored);
                 MR_SUCCESS
             }
             48 => {
@@ -2119,23 +2121,29 @@ impl Guest {
                 if old.is_empty() || new.is_empty() || old == new {
                     return MR_FAILED;
                 }
-                let Some(old_index) = self.files.iter().position(|(name, _)| name == &old) else {
+                let Some(old_index) = file_position(&self.files, &old) else {
                     return MR_FAILED;
                 };
+                let stored = self.files[old_index].0.clone();
                 let data = self.files[old_index].1.clone();
-                match self.files.iter().position(|(name, _)| name == &new) {
-                    Some(target) => {
+                let kept = match file_position(&self.files, &new) {
+                    Some(target) if target != old_index => {
                         // Overwrite: the target keeps its index and name; the
                         // old entry retires under an empty name that guest
                         // paths cannot produce.
                         self.files[target].1 = data;
                         self.files[old_index].0.clear();
                         self.files[old_index].1.clear();
+                        self.files[target].0.clone()
                     }
-                    None => self.files[old_index].0 = new.clone(),
-                }
-                self.dirty_files.remove(&old);
-                self.dirty_files.insert(new);
+                    // A new name, or the same name in another letter case.
+                    _ => {
+                        self.files[old_index].0 = new.clone();
+                        new
+                    }
+                };
+                self.dirty_files.remove(&stored);
+                self.dirty_files.insert(kept);
                 MR_SUCCESS
             }
             49 => {
@@ -2151,10 +2159,11 @@ impl Guest {
                 // under it.
                 let name = self.guest_file_path();
                 let prefix = format!("{name}/");
+                let inside = |entry: &str| strip_prefix_ignore_case(entry, &prefix).is_some();
                 let files: Vec<String> = self
                     .files
                     .iter()
-                    .filter(|(entry, _)| entry.starts_with(&prefix))
+                    .filter(|(entry, _)| inside(entry))
                     .map(|(entry, _)| entry.clone())
                     .collect();
                 for file in &files {
@@ -2164,7 +2173,7 @@ impl Guest {
                 let directories: Vec<String> = self
                     .directories
                     .iter()
-                    .filter(|entry| entry.as_str() == name.as_str() || entry.starts_with(&prefix))
+                    .filter(|entry| entry.eq_ignore_ascii_case(&name) || inside(entry))
                     .cloned()
                     .collect();
                 for directory in &directories {
@@ -3047,7 +3056,7 @@ impl Guest {
         self.ensure_system_font(&name);
         let result = if self.find_file(&name, false).is_some() {
             1 // MR_IS_FILE
-        } else if self.directories.contains(&name) {
+        } else if self.has_directory(&name) {
             2 // MR_IS_DIR
         } else {
             8 // MR_IS_INVALID
@@ -3198,11 +3207,12 @@ impl Guest {
     }
 
     fn ensure_system_font(&mut self, path: &str) {
-        let name = path.strip_prefix("mythroad/").unwrap_or(path);
+        let name = strip_prefix_ignore_case(path, "mythroad/").unwrap_or(path);
+        let name = name.to_ascii_lowercase();
         if !name.starts_with("system/") || self.find_file(path, false).is_some() {
             return;
         }
-        if let Some(font) = crate::display::system_font(name) {
+        if let Some(font) = crate::display::system_font(&name) {
             self.files.push((path.to_string(), font.to_vec()));
         }
     }
@@ -3227,10 +3237,10 @@ impl Guest {
         let drive = char::from(full.as_bytes()[0].to_ascii_lowercase());
         let tail = full[2..].trim_start_matches('/');
         if drive == 'c' {
-            if tail == "mythroad" {
+            if tail.eq_ignore_ascii_case("mythroad") {
                 return String::new();
             }
-            if let Some(path) = tail.strip_prefix("mythroad/") {
+            if let Some(path) = strip_prefix_ignore_case(tail, "mythroad/") {
                 return path.to_string();
             }
         }
@@ -3429,7 +3439,8 @@ impl Guest {
     /// `mythroad/x.png` find the packaged `x.png`, and resolves any other
     /// `<something>.mrp` query to the running package itself (guests open
     /// the pack under its platform-assigned disk name, which is not a
-    /// member of its own file list).
+    /// member of its own file list). Names match without regard to ASCII
+    /// letter case, as on the phone's file system.
     pub fn file_lookup(&self, name: &str) -> Option<Vec<u8>> {
         let index = self.find_file(&normalize_file_path(name), true)?;
         Some(self.files[index].1.clone())
@@ -3439,18 +3450,25 @@ impl Guest {
         if name.is_empty() {
             return None;
         }
-        let exact = self.files.iter().position(|(entry, _)| entry == name);
-        if exact.is_some() || !allow_basename {
-            return exact;
+        let found = file_position(&self.files, name);
+        if found.is_some() || !allow_basename {
+            return found;
         }
         let base = name.rsplit('/').next().unwrap_or(name);
-        if let Some(index) = self.files.iter().position(|(entry, _)| entry == base) {
+        if let Some(index) = file_position(&self.files, base) {
             return Some(index);
         }
         if base == name && base.to_ascii_lowercase().ends_with(".mrp") {
             return self.files.iter().position(|(entry, _)| entry == "app.mrp");
         }
         None
+    }
+
+    /// Whether a directory is recorded under this name, ignoring case.
+    fn has_directory(&self, name: &str) -> bool {
+        self.directories
+            .iter()
+            .any(|entry| entry.eq_ignore_ascii_case(name))
     }
 
     /// Internal-table bridge entry points, indexed by `_mr_c_internal_table`
@@ -4685,7 +4703,7 @@ impl Guest {
         writable: bool,
         create: bool,
     ) -> Option<usize> {
-        if name.is_empty() || self.directories.contains(name) {
+        if name.is_empty() || self.has_directory(name) {
             return None;
         }
         if !create {
@@ -4820,12 +4838,10 @@ impl Guest {
         self.dirty_files.iter().cloned().collect()
     }
 
-    /// Reads a file's current content from the file table.
+    /// Reads a file's current content from the file table, resolved like a
+    /// guest path.
     pub fn file_data(&self, name: &str) -> Option<&[u8]> {
-        self.files
-            .iter()
-            .find(|(entry, _)| entry == name)
-            .map(|(_, data)| data.as_slice())
+        file_position(&self.files, name).map(|index| self.files[index].1.as_slice())
     }
 
     /// Writes all dirty files (guest-created/modified, not package
@@ -4904,10 +4920,9 @@ impl Guest {
             // The guest may hold the same file under backslash separators;
             // update that twin first so existing handles stay coherent.
             let twin = guest_path.replace('/', "\\");
-            let existing = guest
-                .files
-                .iter_mut()
-                .find(|(entry, _)| *entry == guest_path || *entry == twin);
+            let existing = guest.files.iter_mut().find(|(entry, _)| {
+                *entry == guest_path || *entry == twin || entry.eq_ignore_ascii_case(&guest_path)
+            });
             if let Some(existing) = existing {
                 existing.1 = data;
             } else {
@@ -5409,6 +5424,26 @@ fn normalize_file_path(path: &str) -> String {
         .filter(|part| !part.is_empty() && *part != ".")
         .collect::<Vec<_>>()
         .join("/")
+}
+
+/// Position of a file by guest path: the exact spelling wins, then the
+/// phone's case-insensitive file system applies (ASCII letters only).
+fn file_position(files: &[(String, Vec<u8>)], name: &str) -> Option<usize> {
+    files
+        .iter()
+        .position(|(entry, _)| entry == name)
+        .or_else(|| {
+            files
+                .iter()
+                .position(|(entry, _)| entry.eq_ignore_ascii_case(name))
+        })
+}
+
+/// Strips `prefix` from `path` without regard to ASCII letter case.
+fn strip_prefix_ignore_case<'a>(path: &'a str, prefix: &str) -> Option<&'a str> {
+    path.get(..prefix.len())
+        .filter(|head| head.eq_ignore_ascii_case(prefix))
+        .map(|_| &path[prefix.len()..])
 }
 
 pub fn rgb888_to_565(r: u32, g: u32, b: u32) -> u16 {
@@ -6158,6 +6193,96 @@ mod tests {
         assert_eq!(g.swi_close(), 0);
         assert_eq!(g.swi_write(), -1);
         assert_eq!(g.file_data("cache/data.bin"), Some(&b"frame"[..]));
+    }
+
+    #[test]
+    fn file_names_resolve_ignoring_ascii_case() {
+        // The phone's file system ignores ASCII letter case, and games rely
+        // on it: an engine caches a package member under its stored spelling
+        // and later asks for it as spelled in a script.
+        let mut g = Guest::new(
+            GuestConfig::default(),
+            vec![("hero.frm".to_string(), b"frames".to_vec())],
+        );
+        let mode = g.cpu.mode();
+        let mut screen = crate::display::Screen::new(240, 320);
+        // Puts a path in the scratch buffer and points a register at it.
+        fn say(g: &mut Guest, register: reg::Reg, text: &[u8]) {
+            let address = g.scratch_buffer(text);
+            let mode = g.cpu.mode();
+            g.cpu.reg_set(mode, register, address);
+        }
+        // Writes a second path outside the single scratch buffer.
+        fn put(g: &mut Guest, address: u32, text: &[u8]) {
+            let base = address as usize;
+            g.mem[base..base + text.len()].copy_from_slice(text);
+            g.mem[base + text.len()] = 0;
+        }
+
+        say(&mut g, R0, b"HERO.FRM");
+        assert_eq!(g.swi_get_len(), 6);
+        assert_eq!(g.swi_info(), 1);
+        assert_eq!(
+            g.file_lookup("mythroad/Hero.Frm").as_deref(),
+            Some(&b"frames"[..])
+        );
+
+        // A file opened for writing under another spelling lands in the
+        // existing entry instead of forking a second one.
+        say(&mut g, R0, b"cache/UID.scene");
+        g.cpu.reg_set(mode, R1, 10);
+        let writer = g.swi_open() as u32;
+        assert_ne!(writer, 0);
+        let bytes = g.scratch_buffer(b"scene");
+        g.cpu.reg_set(mode, R0, writer);
+        g.cpu.reg_set(mode, R1, bytes);
+        g.cpu.reg_set(mode, R2, 5);
+        assert_eq!(g.swi_write(), 5);
+        assert_eq!(g.file_data("cache/UID.scene"), Some(&b"scene"[..]));
+
+        say(&mut g, R0, b"CACHE/Uid.Scene");
+        assert_eq!(g.swi_info(), 1);
+        g.cpu.reg_set(mode, R1, 1);
+        let reader = g.swi_open() as u32;
+        assert_ne!(reader, 0);
+        g.cpu.reg_set(mode, R0, reader);
+        g.cpu.reg_set(mode, R1, HEAP_BASE);
+        g.cpu.reg_set(mode, R2, 5);
+        assert_eq!(g.swi_read(), 5);
+        assert_eq!(g.guest_bytes(HEAP_BASE, 5).unwrap(), b"scene");
+
+        // Rename, remove and directories follow the same rule; a case-only
+        // rename keeps the file.
+        say(&mut g, R0, b"cache/uid.scene");
+        let new = HEAP_BASE + 64;
+        put(&mut g, new, b"cache/Scene.UID");
+        g.cpu.reg_set(mode, R1, new);
+        assert_eq!(g.dispatch(48, &mut screen), 0);
+        assert_eq!(g.dirty_file_names(), ["cache/Scene.UID"]);
+        assert_eq!(g.file_data("cache/scene.uid"), Some(&b"scene"[..]));
+        say(&mut g, R0, b"cache/SCENE.UID");
+        put(&mut g, new, b"cache/scene.UID");
+        assert_eq!(g.dispatch(48, &mut screen), 0);
+        assert_eq!(g.file_data("cache/Scene.uid"), Some(&b"scene"[..]));
+        assert_eq!(g.dirty_file_names(), ["cache/scene.UID"]);
+
+        say(&mut g, R0, b"cache/SCENE.UID");
+        assert_eq!(g.dispatch(47, &mut screen), 0);
+        assert_eq!(g.swi_info(), 8);
+        assert!(g.dirty_file_names().is_empty());
+        say(&mut g, R0, b"Save");
+        assert_eq!(g.dispatch(49, &mut screen), 0);
+        say(&mut g, R0, b"SAVE");
+        assert_eq!(g.swi_info(), 2);
+        assert_eq!(g.dispatch(50, &mut screen), 0);
+        assert_eq!(g.swi_info(), 8);
+        assert_eq!(
+            g.files
+                .iter()
+                .filter(|(entry, _)| !entry.is_empty())
+                .count(),
+            1
+        );
     }
 
     #[test]

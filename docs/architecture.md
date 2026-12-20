@@ -70,7 +70,9 @@ Applications reach the phone through the `mrc_`-prefixed C API: display and
 drawing, GBK text, input, files, timers, and the rest of the platform surface.
 The bridge exposes these services through guest function tables. Open file
 handles share the same virtual files, so an application can generate a
-resource cache and read it later in the same session. Native code can
+resource cache and read it later in the same session. Names resolve without
+regard to ASCII letter case, as on the phone's file system, so a member
+cached under one spelling is found under another. Native code can
 register a RAM package and use the file bridge to look up, borrow or
 decompress its members. It can also select a package in guest storage.
 The frontends may seed guest storage with optional device files at load

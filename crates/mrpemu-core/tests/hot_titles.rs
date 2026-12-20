@@ -202,3 +202,42 @@ fn synchronous_check_in_a_key_handler_reaches_the_title_screen() {
         "the title screen did not appear after confirming the sound prompt"
     );
 }
+
+/// 斯芬克斯神兽传说3 caches package members under the spelling stored in
+/// the package and later asks for them as spelled in a script (`UID.scene`
+/// for `uid.scene`). The phone's file system ignores letter case, so the
+/// lookup has to as well: with an exact match alone the engine's loader
+/// spins on a corrupted name until the per-call cap, and the loading tip
+/// never leaves the screen.
+#[test]
+#[ignore = "requires the local reference corpus under tmp/mrp_game"]
+fn new_game_passes_the_loading_tip_into_the_map() {
+    let path = corpus_root().join("斯芬克斯神兽传说3(破解版).mrp");
+    // The prompt and the sound prompt take the soft key; the title leads to
+    // the weapon screen, where OK picks and the soft key confirms; the
+    // prologue's first page is skipped with the right soft key.
+    let presses = [
+        (30, MrpKey::LeftSoft),
+        (620, MrpKey::LeftSoft),
+        (660, MrpKey::LeftSoft),
+        (700, MrpKey::Ok),
+        (740, MrpKey::LeftSoft),
+        (800, MrpKey::RightSoft),
+    ];
+    let mut title = None;
+    let (mut map_seen, mut map_steady) = (false, true);
+    replay(&path, 900, &presses, |frame, screen| match frame {
+        650 => title = Some(screen.pixels().to_vec()),
+        840.. => {
+            let is_map = distinct_colors(screen) >= 64 && Some(screen.pixels()) != title.as_deref();
+            map_seen |= is_map;
+            map_steady &= is_map;
+        }
+        _ => {}
+    });
+    assert!(
+        map_seen,
+        "the loading tip never gave way to the map after the prologue was skipped"
+    );
+    assert!(map_steady, "the game did not stay on its map");
+}

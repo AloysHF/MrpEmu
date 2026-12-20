@@ -375,7 +375,7 @@
       "image": "images/hot/口袋灵兽.png",
       "status": "Partial",
       "capture": "200f + 6×lsk",
-      "note": "Ice-block tile map with crystal pillars, the player, an NPC and the HUD."
+      "note": "Ice-block tile map with crystal pillars; a challenger's dialog opens over the lower part."
     },
     {
       "n": 31,
@@ -684,8 +684,8 @@
       "screen": "240×320",
       "image": "images/hot/斯芬克斯神兽传说3(破解版).png",
       "status": "Partial",
-      "capture": "660f + lsk 30,620",
-      "note": "神兽Ⅲ传说 title art; the synchronous SDK check completes on the first key."
+      "capture": "900f + lsk 30,620,660,740 + ok 700 + rsk 800",
+      "note": "Village map with the hero and the opening dialog after the prologue; gameplay reached, in-game controls unverified."
     },
     {
       "n": 62,
@@ -714,8 +714,8 @@
       "screen": "240×320",
       "image": "images/hot/新神兽传说使命召唤(破解版).png",
       "status": "Partial",
-      "capture": "800f + lsk 30,620",
-      "note": "新神兽传说 使命召唤 title art after the SDK check and the sound prompt."
+      "capture": "1100f + lsk 30,620 + ok 900,1000",
+      "note": "Town map with the hero and a villager's dialog after the title; gameplay reached, in-game controls unverified."
     },
     {
       "n": 65,
@@ -724,8 +724,8 @@
       "screen": "240×320",
       "image": "images/hot/新神兽传说使命召唤.png",
       "status": "Partial",
-      "capture": "800f + lsk 30,620",
-      "note": "新神兽传说 使命召唤 title art after the SDK check and the sound prompt."
+      "capture": "1100f + lsk 30,620 + ok 900,1000",
+      "note": "Town map with the hero and a villager's dialog after the title; gameplay reached, in-game controls unverified."
     },
     {
       "n": 66,
