@@ -50,6 +50,7 @@ mrpemu [OPTIONS] <MRP_PATH>
 | `--screenshot-frames <COUNT>` | integer | Number of frames to run before capturing. Defaults to 200. |
 | `--press <FRAME:KEY>` | text | Scripted key press at an exact frame; repeatable. Headless and screenshot runs only. |
 | `--virtual-keypad` | flag | Show an interactive phone keypad below the game screen. The window grows by the keypad height and clicks in the keypad press the guest keys. |
+| `--remap <GUEST_KEY:KEY>` | `GUEST_KEY:KEY` | Remap a guest key to a host key. Repeatable. |
 | `--volume <0-100>` | integer | Playback volume in percent. Defaults to 100; values above 100 fail the parse. |
 | `--persist-dir <DIR>` | path | Directory where guest-created files persist between runs. Loaded before the first frame and flushed when the run ends. |
 | `--load-state <PATH>` | path | Restore a machine snapshot before the first frame. The snapshot must have been saved for this package. |
@@ -157,6 +158,20 @@ The desktop keyboard maps to the phone keypad as follows.
 
 When an application opens a text editor, type with the desktop keyboard.
 Use Backspace to erase, Enter to confirm, and Escape to cancel.
+
+The `--remap` option rebinds a guest key to any host key using
+`GUEST_KEY:KEY` syntax. Guest key names are `0`–`9`, `q` (left soft key),
+`e` (right soft key), `enter` (OK), `left`, `right`, `up`, `down`, `n`
+(`*`), and `m` (`#`); host keys use names such as `space`, `x`, `f1`, or
+`backspace`. Escape is always reserved for exiting:
+
+```bash
+# Confirm with Space instead of Enter
+mrpemu path/to/app.mrp --remap enter:space
+
+# Put the dpad on WASD and confirm on Space
+mrpemu path/to/app.mrp --remap up:w --remap down:s --remap left:a --remap right:d --remap enter:space
+```
 
 A connected physical gamepad uses the same RetroPad layout as the libretro
 core. Keyboard, gamepad and the optional keypad dock combine as a logical OR

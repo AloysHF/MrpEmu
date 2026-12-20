@@ -52,6 +52,7 @@ MrpEmu uses the `mrpemu` command, crates and libretro core identifiers.
 - **Virtual phone keypad** — an on-screen phone keypad drawn below the guest
   screen (`--virtual-keypad` on desktop, `Virtual Phone Keypad` core option
   in RetroArch), so the keypad keys are clickable without a physical keyboard
+- **Key remapping** — rebind any guest key to any host key (`--remap`)
 - **In-memory guest filesystem** — packaged and session-created files,
   including resources from guest-loaded RAM packages and optional device files
 - **Guest file persistence and save states** — guest-created files persist to
@@ -89,6 +90,8 @@ cargo run --release -p mrpemu -- path/to/app.mrp
 
 Use `--system-dir path/to/device-files` to load optional Mythroad plugins
 and fonts. For RetroArch, use its configured System/BIOS directory.
+Use `--remap GUEST_KEY:KEY` (repeatable, e.g. `--remap enter:space`) to
+rebind a guest key in the standalone window.
 
 Headless runs and PNG captures do not open a window. The command below runs
 200 deterministic frames and saves the presented frame:
