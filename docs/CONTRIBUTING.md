@@ -71,3 +71,22 @@ cargo test --workspace
 ```
 
 New parsing or VM behavior should come with unit tests.
+
+Regression gates that replay real packages are ignored by default because
+they need the local corpus under `tmp/mrp_game`. Run them in release mode,
+since they interpret hundreds of frames per title:
+
+```bash
+# Title gates: packages named in the compatibility table
+cargo test --release -p mrpemu-core --test hot_titles -- --ignored
+# Corpus survey (CORPUS_HOT=1 restricts it to the hot-game set)
+CORPUS_HOT=1 cargo test --release -p mrpemu-core --test corpus_smoke -- --ignored --nocapture
+# The libretro core through the full frontend sequence
+cargo test --release -p mrpemu-libretro --test smoke -- --ignored
+```
+
+The remaining ignored tests are manual probes and local-only checks, not
+gates. Inside a git worktree the corpus is not present: the title gates and
+the libretro smoke tests read `MRPEMU_CORPUS_ROOT`; point it at the main
+checkout's `tmp/mrp_game/热门游戏`. The corpus survey only resolves the
+relative path, so run it from a checkout that holds the corpus.

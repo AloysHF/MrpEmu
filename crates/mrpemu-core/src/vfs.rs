@@ -2,8 +2,9 @@
 //!
 //! Mythroad applications read their resources and persistent data from the
 //! phone's storage card (`mythroad/...`). The core models that tree with
-//! plain case-sensitive path strings stored in memory; persistence to the
-//! host is a later concern and must stay behind this type.
+//! path strings stored as the guest wrote them; lookups made for the guest
+//! ignore ASCII letter case, as the phone's file system does. Persistence
+//! to the host is a later concern and must stay behind this type.
 
 use std::collections::BTreeMap;
 

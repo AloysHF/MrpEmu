@@ -70,7 +70,9 @@ Applications reach the phone through the `mrc_`-prefixed C API: display and
 drawing, GBK text, input, files, timers, and the rest of the platform surface.
 The bridge exposes these services through guest function tables. Open file
 handles share the same virtual files, so an application can generate a
-resource cache and read it later in the same session. Native code can
+resource cache and read it later in the same session. Names resolve without
+regard to ASCII letter case, as on the phone's file system, so a member
+cached under one spelling is found under another. Native code can
 register a RAM package and use the file bridge to look up, borrow or
 decompress its members. It can also select a package in guest storage.
 The frontends may seed guest storage with optional device files at load
@@ -90,7 +92,11 @@ default). The intended size comes from a generated resolution database
 (`resolution_db.rs`, keyed by content checksum and size) or an explicit
 frontend override; package and directory names are not consulted.
 Native drawing follows the current guest framebuffer pointer, and an
-explicit video submission retains its pixels for the frontend. Optional
+explicit video submission retains its pixels for the frontend. It also
+follows the guest-reported screen size (the exported `mr_screen_w` /
+`mr_screen_h` variables, which `mr_platEx` code 401 also writes): that width
+is the row stride, so an application can render into a wider off-screen
+surface and blit it to the screen afterwards. Optional
 platform extended RAM is allocated separately from the SDK's main heap.
 The offline platform accepts SMS notification settings and reports empty
 inbox, outbox, and drafts folders.
@@ -102,6 +108,10 @@ entry points register an application handler. The service bridge dispatches
 platform calls and can invoke a secondary ext entry point while preserving
 the suspended ARM caller's registers. MiniJ can send binary strings and
 guest memory buffers to the handler without truncating the payload.
+Each call into guest code is capped at 128 million instructions, the same
+for boot, timer, and input callbacks: a runaway handler surfaces as an error
+instead of a hang, while long synchronous work inside a key handler (an SDK
+memory check, resource decoding) still runs to completion.
 
 ### Audio
 

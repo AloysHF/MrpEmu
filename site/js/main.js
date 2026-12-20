@@ -123,9 +123,9 @@
       "title": "cs反恐-沙漠之狐破解版",
       "screen": "240×320",
       "image": "images/hot/cs反恐-沙漠之狐破解版.png",
-      "status": "Blocked (network)",
+      "status": "Boots only",
       "capture": "200f + 6×lsk",
-      "note": "连接服务器失败 (server connection failed) with a 返回 softkey."
+      "note": "The entry no longer attempts the network; the capture shows the application's own startup screen."
     },
     {
       "n": 6,
@@ -173,9 +173,9 @@
       "title": "七龙珠悟空传说破解版",
       "screen": "240×320",
       "image": "images/hot/七龙珠悟空传说破解版.png",
-      "status": "Boots only",
+      "status": "Partial",
       "capture": "200f + 6×lsk",
-      "note": "提示 / 检测中… 100% SDK check screen; no game screen reached."
+      "note": "七龙珠悟空传说 title art with a 新篇冒险 menu; the SDK check completes on the first key."
     },
     {
       "n": 11,
@@ -183,9 +183,9 @@
       "title": "七龙珠暴力格斗破解版",
       "screen": "240×320",
       "image": "images/hot/七龙珠暴力格斗破解版.png",
-      "status": "Blocked (network)",
+      "status": "Boots only",
       "capture": "200f + 6×lsk",
-      "note": "连接服务器失败 with a 返回 softkey."
+      "note": "The entry no longer attempts the network; the capture shows the application's own startup screen."
     },
     {
       "n": 12,
@@ -233,9 +233,9 @@
       "title": "上海滩风雨迷情",
       "screen": "240×320",
       "image": "images/hot/上海滩风雨迷情.png",
-      "status": "Blocked (network)",
+      "status": "Boots only",
       "capture": "200f + 6×lsk",
-      "note": "连接服务器失败 with a 返回 softkey."
+      "note": "The entry no longer attempts the network; the capture shows the application's own startup screen."
     },
     {
       "n": 17,
@@ -263,9 +263,9 @@
       "title": "倩女幽魂-媚妖情缘",
       "screen": "240×320",
       "image": "images/hot/倩女幽魂-媚妖情缘.png",
-      "status": "Blocked (network)",
+      "status": "Boots only",
       "capture": "200f + 6×lsk",
-      "note": "连接服务器失败 with a 返回 softkey."
+      "note": "The entry no longer attempts the network; the capture shows the application's own startup screen."
     },
     {
       "n": 20,
@@ -313,9 +313,9 @@
       "title": "劲爆摩托-破解版无rc",
       "screen": "240×320",
       "image": "images/hot/劲爆摩托-破解版无rc.png",
-      "status": "Blocked (network)",
-      "capture": "200f + 6×lsk",
-      "note": "连接服务器失败 on a download-notice page."
+      "status": "Boots only",
+      "capture": "1200f + 6×lsk + lsk/ok 700–900",
+      "note": "Title screen with 开始游戏; the payment-plugin download is answered by the offline simulator."
     },
     {
       "n": 25,
@@ -343,9 +343,9 @@
       "title": "南京颂歌街头霸王",
       "screen": "240×320",
       "image": "images/hot/南京颂歌街头霸王.png",
-      "status": "Blocked (network)",
+      "status": "Boots only",
       "capture": "200f + 6×lsk",
-      "note": "连接服务器失败 with a 返回 softkey."
+      "note": "The entry no longer attempts the network; the capture shows the application's own startup screen."
     },
     {
       "n": 28,
@@ -375,7 +375,7 @@
       "image": "images/hot/口袋灵兽.png",
       "status": "Partial",
       "capture": "200f + 6×lsk",
-      "note": "Blue tiled field with a character sprite and HUD."
+      "note": "Ice-block tile map with crystal pillars; a challenger's dialog opens over the lower part."
     },
     {
       "n": 31,
@@ -403,9 +403,9 @@
       "title": "名侦探柯南-南京颂歌（破解版）",
       "screen": "240×320",
       "image": "images/hot/名侦探柯南-南京颂歌（破解版）.png",
-      "status": "Blocked (network)",
+      "status": "Boots only",
       "capture": "200f + 6×lsk",
-      "note": "连接服务器失败 with a 返回 softkey."
+      "note": "The entry no longer attempts the network; the capture shows the application's own startup screen."
     },
     {
       "n": 34,
@@ -425,7 +425,7 @@
       "image": "images/hot/圣剑封魔录.png",
       "status": "Boots only",
       "capture": "200f + 6×lsk",
-      "note": "提示 / 检测中… 100% SDK check screen."
+      "note": "Black story page with verse text and a 跳过 softkey; the SDK check completes on the first key."
     },
     {
       "n": 36,
@@ -445,7 +445,7 @@
       "image": "images/hot/地下城魔兽mrpyx.cn_1002.png",
       "status": "Boots only",
       "capture": "200f + 6×lsk",
-      "note": "提示 / 检测中… 100% SDK check screen."
+      "note": "SPHINX 大连斯芬克斯 vendor logo after the SDK check."
     },
     {
       "n": 38,
@@ -545,7 +545,7 @@
       "image": "images/hot/已破-斯芬克仙游九重天_大屏动作格斗.png",
       "status": "Boots only",
       "capture": "200f + 6×lsk",
-      "note": "提示 / 检测中… 100% SDK check screen."
+      "note": "玩玩吧 我要冒泡 vendor splash after the SDK check."
     },
     {
       "n": 48,
@@ -555,7 +555,7 @@
       "image": "images/hot/已破传奇地下城魔兽 240 320.png",
       "status": "Boots only",
       "capture": "200f + 6×lsk",
-      "note": "提示 / 检测中… 100% SDK check screen."
+      "note": "SPHINX 大连斯芬克斯 vendor logo after the SDK check."
     },
     {
       "n": 49,
@@ -613,9 +613,9 @@
       "title": "怪物猎人",
       "screen": "240×320",
       "image": "images/hot/怪物猎人.png",
-      "status": "Blocked (network)",
+      "status": "Boots only",
       "capture": "200f + 6×lsk",
-      "note": "连接服务器失败 with a 返回 softkey."
+      "note": "The entry no longer attempts the network; the capture shows the application's own startup screen."
     },
     {
       "n": 55,
@@ -625,7 +625,7 @@
       "image": "images/hot/恶魔猎手1.png",
       "status": "Boots only",
       "capture": "200f + 6×lsk",
-      "note": "提示 / 检测中… 100% SDK check screen."
+      "note": "SPHINX 大连斯芬克斯 vendor logo after the SDK check."
     },
     {
       "n": 56,
@@ -635,7 +635,7 @@
       "image": "images/hot/恶魔猎手2.png",
       "status": "Boots only",
       "capture": "200f + 6×lsk",
-      "note": "提示 / 检测中… 100% SDK check screen."
+      "note": "SPHINX 大连斯芬克斯 vendor logo after the SDK check."
     },
     {
       "n": 57,
@@ -645,7 +645,7 @@
       "image": "images/hot/恶魔猎手3正版.png",
       "status": "Boots only",
       "capture": "200f + 6×lsk",
-      "note": "提示 / 检测中… 100% SDK check screen."
+      "note": "SPHINX 大连斯芬克斯 vendor logo after the SDK check."
     },
     {
       "n": 58,
@@ -683,9 +683,9 @@
       "title": "斯芬克斯神兽传说3(破解版)",
       "screen": "240×320",
       "image": "images/hot/斯芬克斯神兽传说3(破解版).png",
-      "status": "Boots only",
-      "capture": "200f + 6×lsk",
-      "note": "提示 / 检测中… 100% SDK check screen."
+      "status": "Partial",
+      "capture": "900f + lsk 30,620,660,740 + ok 700 + rsk 800",
+      "note": "Village map with the hero and the opening dialog after the prologue; gameplay reached, in-game controls unverified."
     },
     {
       "n": 62,
@@ -713,9 +713,9 @@
       "title": "新神兽传说使命召唤(破解版)",
       "screen": "240×320",
       "image": "images/hot/新神兽传说使命召唤(破解版).png",
-      "status": "Boots only",
-      "capture": "200f + 6×lsk",
-      "note": "提示 / 检测中… 100% SDK check screen."
+      "status": "Partial",
+      "capture": "1100f + lsk 30,620 + ok 900,1000",
+      "note": "Town map with the hero and a villager's dialog after the title; gameplay reached, in-game controls unverified."
     },
     {
       "n": 65,
@@ -723,9 +723,9 @@
       "title": "新神兽传说使命召唤",
       "screen": "240×320",
       "image": "images/hot/新神兽传说使命召唤.png",
-      "status": "Boots only",
-      "capture": "200f + 6×lsk",
-      "note": "提示 / 检测中… 100% SDK check screen."
+      "status": "Partial",
+      "capture": "1100f + lsk 30,620 + ok 900,1000",
+      "note": "Town map with the hero and a villager's dialog after the title; gameplay reached, in-game controls unverified."
     },
     {
       "n": 66,
@@ -733,9 +733,9 @@
       "title": "星际争霸",
       "screen": "240×320",
       "image": "images/hot/星际争霸.png",
-      "status": "Blocked (network)",
-      "capture": "200f + 6×lsk",
-      "note": "连接服务器失败 with a 返回 softkey."
+      "status": "Boots only",
+      "capture": "600f + 6×lsk with --system-dir",
+      "note": "Title screen with 开始游戏 using the Flash engine plugin mounted from device files."
     },
     {
       "n": 67,
@@ -765,7 +765,7 @@
       "image": "images/hot/机甲风暴.png",
       "status": "Partial",
       "capture": "200f + 6×lsk",
-      "note": "Blue battlefield with HUD and player craft; gameplay reached, in-game controls unverified."
+      "note": "Mech-training room with the 莱依老师 dialog, HUD and sprites; gameplay reached, in-game controls unverified."
     },
     {
       "n": 70,
@@ -813,9 +813,9 @@
       "title": "梦幻西游-无敌战神",
       "screen": "240×320",
       "image": "images/hot/梦幻西游-无敌战神.png",
-      "status": "Blocked (network)",
+      "status": "Boots only",
       "capture": "200f + 6×lsk",
-      "note": "连接服务器失败 with a 返回 softkey."
+      "note": "The entry no longer attempts the network; the capture shows the application's own startup screen."
     },
     {
       "n": 75,
@@ -823,9 +823,9 @@
       "title": "植物僵尸2-破解版无rc",
       "screen": "240×320",
       "image": "images/hot/植物僵尸2-破解版无rc.png",
-      "status": "Blocked (network)",
-      "capture": "200f + 6×lsk",
-      "note": "连接服务器失败 on a download-notice page."
+      "status": "Partial",
+      "capture": "900f + 6×lsk + lsk/ok 700–800",
+      "note": "Lawn gameplay with HUD and planting controls; the payment-plugin download is answered by the offline simulator."
     },
     {
       "n": 76,
@@ -873,9 +873,9 @@
       "title": "漂流幻境之美眉岛_1005",
       "screen": "240×320",
       "image": "images/hot/漂流幻境之美眉岛_1005.png",
-      "status": "Boots only",
+      "status": "Partial",
       "capture": "200f + 6×lsk",
-      "note": "提示 / 本游戏内存需求较大… resource-check screen."
+      "note": "Main menu with 开始游戏, 继续游戏 and 游戏相册; the SDK check completes on the first key."
     },
     {
       "n": 81,
@@ -955,7 +955,7 @@
       "image": "images/hot/西游战神-七十二变_1002.png",
       "status": "Boots only",
       "capture": "200f + 6×lsk",
-      "note": "提示 / 检测中… 100% SDK check screen."
+      "note": "是否开启音效? prompt; the SDK check completes on the first key."
     },
     {
       "n": 89,
@@ -963,9 +963,9 @@
       "title": "西门庆Q传",
       "screen": "240×320",
       "image": "images/hot/西门庆Q传.png",
-      "status": "Blocked (network)",
+      "status": "Boots only",
       "capture": "200f + 6×lsk",
-      "note": "连接服务器失败 with a 返回 softkey."
+      "note": "The entry no longer attempts the network; the capture shows the application's own startup screen."
     },
     {
       "n": 90,
@@ -973,9 +973,9 @@
       "title": "让炮弹飞",
       "screen": "240×320",
       "image": "images/hot/让炮弹飞.png",
-      "status": "Blocked (network)",
+      "status": "Boots only",
       "capture": "200f + 6×lsk",
-      "note": "连接服务器失败 with a 返回 softkey."
+      "note": "The entry no longer attempts the network; the capture shows the application's own startup screen."
     },
     {
       "n": 91,
@@ -1103,9 +1103,9 @@
       "title": "龙剑江湖任务破解",
       "screen": "240×320",
       "image": "images/hot/龙剑江湖任务破解.png",
-      "status": "Blocked (network)",
+      "status": "Boots only",
       "capture": "200f + 6×lsk",
-      "note": "连接服务器失败 on a download-notice page."
+      "note": "The entry no longer attempts the network; the capture shows the application's own startup screen."
     },
     {
       "n": 104,
@@ -1123,9 +1123,9 @@
       "title": "龙珠之进化破解版",
       "screen": "240×320",
       "image": "images/hot/龙珠之进化破解版.png",
-      "status": "Blocked (network)",
+      "status": "Boots only",
       "capture": "200f + 6×lsk",
-      "note": "连接服务器失败 with a 返回 softkey."
+      "note": "The entry no longer attempts the network; the capture shows the application's own startup screen."
     }
   ];
 

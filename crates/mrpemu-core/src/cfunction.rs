@@ -115,10 +115,12 @@ const HEAP_MAX_ALLOC: u32 = HEAP_LEN - 16;
 /// this size, mirroring the reference allocator.
 const HEAP_MIN_PIECE: u32 = 8;
 /// Cap on guest instructions per host call, so runaway ext code surfaces as
-/// an error instead of a hang.
-pub const DEFAULT_INSTRUCTION_LIMIT: u64 = 32_000_000;
-// Startup can unpack a whole archive and probe the guest's memory in one call.
-pub(crate) const BOOT_INSTRUCTION_LIMIT: u64 = 128_000_000;
+/// an error instead of a hang. Callbacks may legitimately do heavy
+/// synchronous work before returning -- boot unpacks a whole archive, and
+/// input handlers scan tens of megabytes of memory or decode resources -- so
+/// boot, timer, and input callbacks all get the same headroom.
+pub const DEFAULT_INSTRUCTION_LIMIT: u64 = 128_000_000;
+pub(crate) const BOOT_INSTRUCTION_LIMIT: u64 = DEFAULT_INSTRUCTION_LIMIT;
 const CLOCK_POLL_INSTRUCTIONS_PER_MS: u64 = 16_384;
 const MYTHROAD_MINI_VERSION: i32 = 2011;
 
@@ -2001,6 +2003,15 @@ impl Guest {
                 let mode = self.cpu.mode();
                 let command = self.cpu.reg_get(mode, R0);
                 match command {
+                    // 401: replace the screen max width (`mr_screen_w`)
+                    // with the first argument and return the previous value,
+                    // so guests can retarget drawing into an off-screen
+                    // surface with a different row stride.
+                    401 => {
+                        let previous = self.get_data(DataSlot::ScreenWidth);
+                        self.set_data(DataSlot::ScreenWidth, self.cpu.reg_get(mode, R1));
+                        previous as i32
+                    }
                     1001 => {
                         let output = self.cpu.reg_get(mode, R3);
                         let length = self.stack_arg(0);
@@ -2091,9 +2102,11 @@ impl Guest {
                 let Some(index) = self.find_file(&name, false) else {
                     return MR_FAILED;
                 };
-                // Preserve the backing object for handles already open.
+                // Preserve the backing object for handles already open. The
+                // dirty mark is keyed by the stored spelling.
+                let stored = self.files[index].0.clone();
                 self.files[index].0.clear();
-                self.dirty_files.remove(&name);
+                self.dirty_files.remove(&stored);
                 MR_SUCCESS
             }
             48 => {
@@ -2108,23 +2121,29 @@ impl Guest {
                 if old.is_empty() || new.is_empty() || old == new {
                     return MR_FAILED;
                 }
-                let Some(old_index) = self.files.iter().position(|(name, _)| name == &old) else {
+                let Some(old_index) = file_position(&self.files, &old) else {
                     return MR_FAILED;
                 };
+                let stored = self.files[old_index].0.clone();
                 let data = self.files[old_index].1.clone();
-                match self.files.iter().position(|(name, _)| name == &new) {
-                    Some(target) => {
+                let kept = match file_position(&self.files, &new) {
+                    Some(target) if target != old_index => {
                         // Overwrite: the target keeps its index and name; the
                         // old entry retires under an empty name that guest
                         // paths cannot produce.
                         self.files[target].1 = data;
                         self.files[old_index].0.clear();
                         self.files[old_index].1.clear();
+                        self.files[target].0.clone()
                     }
-                    None => self.files[old_index].0 = new.clone(),
-                }
-                self.dirty_files.remove(&old);
-                self.dirty_files.insert(new);
+                    // A new name, or the same name in another letter case.
+                    _ => {
+                        self.files[old_index].0 = new.clone();
+                        new
+                    }
+                };
+                self.dirty_files.remove(&stored);
+                self.dirty_files.insert(kept);
                 MR_SUCCESS
             }
             49 => {
@@ -2140,10 +2159,11 @@ impl Guest {
                 // under it.
                 let name = self.guest_file_path();
                 let prefix = format!("{name}/");
+                let inside = |entry: &str| strip_prefix_ignore_case(entry, &prefix).is_some();
                 let files: Vec<String> = self
                     .files
                     .iter()
-                    .filter(|(entry, _)| entry.starts_with(&prefix))
+                    .filter(|(entry, _)| inside(entry))
                     .map(|(entry, _)| entry.clone())
                     .collect();
                 for file in &files {
@@ -2153,7 +2173,7 @@ impl Guest {
                 let directories: Vec<String> = self
                     .directories
                     .iter()
-                    .filter(|entry| entry.as_str() == name.as_str() || entry.starts_with(&prefix))
+                    .filter(|entry| entry.eq_ignore_ascii_case(&name) || inside(entry))
                     .cloned()
                     .collect();
                 for directory in &directories {
@@ -3036,7 +3056,7 @@ impl Guest {
         self.ensure_system_font(&name);
         let result = if self.find_file(&name, false).is_some() {
             1 // MR_IS_FILE
-        } else if self.directories.contains(&name) {
+        } else if self.has_directory(&name) {
             2 // MR_IS_DIR
         } else {
             8 // MR_IS_INVALID
@@ -3187,11 +3207,12 @@ impl Guest {
     }
 
     fn ensure_system_font(&mut self, path: &str) {
-        let name = path.strip_prefix("mythroad/").unwrap_or(path);
+        let name = strip_prefix_ignore_case(path, "mythroad/").unwrap_or(path);
+        let name = name.to_ascii_lowercase();
         if !name.starts_with("system/") || self.find_file(path, false).is_some() {
             return;
         }
-        if let Some(font) = crate::display::system_font(name) {
+        if let Some(font) = crate::display::system_font(&name) {
             self.files.push((path.to_string(), font.to_vec()));
         }
     }
@@ -3216,10 +3237,10 @@ impl Guest {
         let drive = char::from(full.as_bytes()[0].to_ascii_lowercase());
         let tail = full[2..].trim_start_matches('/');
         if drive == 'c' {
-            if tail == "mythroad" {
+            if tail.eq_ignore_ascii_case("mythroad") {
                 return String::new();
             }
-            if let Some(path) = tail.strip_prefix("mythroad/") {
+            if let Some(path) = strip_prefix_ignore_case(tail, "mythroad/") {
                 return path.to_string();
             }
         }
@@ -3418,7 +3439,8 @@ impl Guest {
     /// `mythroad/x.png` find the packaged `x.png`, and resolves any other
     /// `<something>.mrp` query to the running package itself (guests open
     /// the pack under its platform-assigned disk name, which is not a
-    /// member of its own file list).
+    /// member of its own file list). Names match without regard to ASCII
+    /// letter case, as on the phone's file system.
     pub fn file_lookup(&self, name: &str) -> Option<Vec<u8>> {
         let index = self.find_file(&normalize_file_path(name), true)?;
         Some(self.files[index].1.clone())
@@ -3428,18 +3450,25 @@ impl Guest {
         if name.is_empty() {
             return None;
         }
-        let exact = self.files.iter().position(|(entry, _)| entry == name);
-        if exact.is_some() || !allow_basename {
-            return exact;
+        let found = file_position(&self.files, name);
+        if found.is_some() || !allow_basename {
+            return found;
         }
         let base = name.rsplit('/').next().unwrap_or(name);
-        if let Some(index) = self.files.iter().position(|(entry, _)| entry == base) {
+        if let Some(index) = file_position(&self.files, base) {
             return Some(index);
         }
         if base == name && base.to_ascii_lowercase().ends_with(".mrp") {
             return self.files.iter().position(|(entry, _)| entry == "app.mrp");
         }
         None
+    }
+
+    /// Whether a directory is recorded under this name, ignoring case.
+    fn has_directory(&self, name: &str) -> bool {
+        self.directories
+            .iter()
+            .any(|entry| entry.eq_ignore_ascii_case(name))
     }
 
     /// Internal-table bridge entry points, indexed by `_mr_c_internal_table`
@@ -4442,8 +4471,7 @@ impl Guest {
             return;
         };
         let color = rgb888_to_565(r, g, b);
-        let width = u32::from(self.config.screen_width);
-        let height = u32::from(self.config.screen_height);
+        let (width, height) = self.surface_size();
         for y in y1.min(height)..y2.min(height) {
             for x in x1.min(width)..x2.min(width) {
                 self.w16(base + (y * width + x) * 2, color);
@@ -4455,8 +4483,7 @@ impl Guest {
         let Some(base) = self.framebuffer_address() else {
             return;
         };
-        let width = u32::from(self.config.screen_width);
-        let height = u32::from(self.config.screen_height);
+        let (width, height) = self.surface_size();
         for y in 0..height {
             for x in 0..width {
                 self.w16(base + (y * width + x) * 2, color);
@@ -4480,8 +4507,7 @@ impl Guest {
         let Some(base) = self.framebuffer_address() else {
             return;
         };
-        let width = u32::from(self.config.screen_width);
-        let height = u32::from(self.config.screen_height);
+        let (width, height) = self.surface_size();
         for y in 0..height {
             for x in 0..width {
                 let color = if y < 20 { 0x001F } else { 0xFFFF };
@@ -4636,8 +4662,7 @@ impl Guest {
         let Some(base) = self.framebuffer_address() else {
             return;
         };
-        let s_width = u32::from(self.config.screen_width);
-        let s_height = u32::from(self.config.screen_height);
+        let (s_width, s_height) = self.surface_size();
         let bitmap_width = width;
         for (index, pixel) in pixels.iter().enumerate() {
             if let Some(color) = transparent {
@@ -4678,7 +4703,7 @@ impl Guest {
         writable: bool,
         create: bool,
     ) -> Option<usize> {
-        if name.is_empty() || self.directories.contains(name) {
+        if name.is_empty() || self.has_directory(name) {
             return None;
         }
         if !create {
@@ -4813,12 +4838,10 @@ impl Guest {
         self.dirty_files.iter().cloned().collect()
     }
 
-    /// Reads a file's current content from the file table.
+    /// Reads a file's current content from the file table, resolved like a
+    /// guest path.
     pub fn file_data(&self, name: &str) -> Option<&[u8]> {
-        self.files
-            .iter()
-            .find(|(entry, _)| entry == name)
-            .map(|(_, data)| data.as_slice())
+        file_position(&self.files, name).map(|index| self.files[index].1.as_slice())
     }
 
     /// Writes all dirty files (guest-created/modified, not package
@@ -4897,10 +4920,9 @@ impl Guest {
             // The guest may hold the same file under backslash separators;
             // update that twin first so existing handles stay coherent.
             let twin = guest_path.replace('/', "\\");
-            let existing = guest
-                .files
-                .iter_mut()
-                .find(|(entry, _)| *entry == guest_path || *entry == twin);
+            let existing = guest.files.iter_mut().find(|(entry, _)| {
+                *entry == guest_path || *entry == twin || entry.eq_ignore_ascii_case(&guest_path)
+            });
             if let Some(existing) = existing {
                 existing.1 = data;
             } else {
@@ -4910,22 +4932,42 @@ impl Guest {
         }
     }
 
+    /// The drawing surface as the guest currently reports it
+    /// (`mr_screen_w`, `mr_screen_h`), clamped to a sane range. Table slots
+    /// 92 and 93 export the addresses of these variables and
+    /// `mr_platEx(401, width)` writes the width, so a guest can retarget
+    /// drawing into an off-screen buffer with its own row stride. The
+    /// reference cache point is `mr_screenBuf + y * mr_screen_w + x`, which
+    /// makes the width both the stride and the clip size.
+    fn surface_size(&self) -> (u32, u32) {
+        const LIMIT: i32 = 4096;
+        (
+            (self.get_data(DataSlot::ScreenWidth) as i32).clamp(0, LIMIT) as u32,
+            (self.get_data(DataSlot::ScreenHeight) as i32).clamp(0, LIMIT) as u32,
+        )
+    }
+
+    /// Address of the current drawing surface (`mr_screenBuf`) when it lies
+    /// inside guest memory. The bound uses the smaller of the configured and
+    /// the guest-reported size, so a retargeted off-screen surface is not
+    /// held to the full physical screen size.
     fn framebuffer_address(&self) -> Option<u32> {
         let base = self.get_data(DataSlot::ScreenBufPtr);
-        let size = u64::from(self.config.screen_width) * u64::from(self.config.screen_height) * 2;
+        let (width, height) = self.surface_size();
+        let configured = u64::from(self.config.screen_width) * u64::from(self.config.screen_height);
+        let size = configured.min(u64::from(width) * u64::from(height)) * 2;
         (base != 0 && u64::from(base) + size <= self.mem.len() as u64).then_some(base)
     }
 
-    /// Screen-buffer plot with clipping.
+    /// Surface plot with clipping.
     fn screen_put(&mut self, x: i32, y: i32, color: u16) {
-        let width = u32::from(self.config.screen_width);
-        let height = u32::from(self.config.screen_height);
-        if x >= 0 && y >= 0 && (x as u32) < width && (y as u32) < height {
+        let (width, height) = self.surface_size();
+        let (width, height) = (width as i32, height as i32);
+        if x >= 0 && y >= 0 && x < width && y < height {
             let Some(base) = self.framebuffer_address() else {
                 return;
             };
-            let (x, y) = (x as u32, y as u32);
-            self.w16(base + (y * width + x) * 2, color);
+            self.w16(base.wrapping_add(((y * width + x) * 2) as u32), color);
         }
     }
 
@@ -4958,8 +5000,8 @@ impl Guest {
         let Some(base) = self.framebuffer_address() else {
             return;
         };
-        let screen_w = u32::from(self.config.screen_width) as i32;
-        let screen_h = u32::from(self.config.screen_height) as i32;
+        let (screen_w, screen_h) = self.surface_size();
+        let (screen_w, screen_h) = (screen_w as i32, screen_h as i32);
         let (w, h) = (w as i32, h as i32);
         let (min_x, min_y) = (x.max(0), y.max(0));
         let (max_x, max_y) = (screen_w.min(x + w), screen_h.min(y + h));
@@ -4971,8 +5013,7 @@ impl Guest {
         let rotate = (rop >> 11) & 0x3;
         let flip = (rop >> 11) & 0x4 != 0;
         let bitmap_stride = if mw == 0 { w } else { mw as i32 };
-        let screen_stride = u32::from(self.config.screen_width);
-        let dst = |x: u32, y: u32| base + (y * screen_stride + x) * 2;
+        let dst = |x: i32, y: i32| base.wrapping_add(((y * screen_w + x) * 2) as u32);
         for dy in min_y..max_y {
             for dx in min_x..max_x {
                 let lx = dx - x;
@@ -5000,7 +5041,7 @@ impl Guest {
                     continue;
                 };
                 let value = self.r16(src);
-                let under = self.r16(dst(dx as u32, dy as u32));
+                let under = self.r16(dst(dx, dy));
                 let next = match (sprite_path, bitmap_rop) {
                     (_, 2) | (_, 6) => {
                         // BM_COPY / BM_TRANSPARENT (with the wrapper color).
@@ -5218,12 +5259,11 @@ impl Guest {
         let Some(base) = self.framebuffer_address() else {
             return;
         };
-        let width = u32::from(self.config.screen_width);
-        let height = u32::from(self.config.screen_height);
+        let (width, height) = self.surface_size();
+        let (width, height) = (width as i32, height as i32);
         let plot = |guest: &mut Self, x: i32, y: i32| {
-            if x >= 0 && y >= 0 && (x as u32) < width && (y as u32) < height {
-                let (x, y) = (x as u32, y as u32);
-                guest.w16(base + (y * width + x) * 2, color);
+            if x >= 0 && y >= 0 && x < width && y < height {
+                guest.w16(base.wrapping_add(((y * width + x) * 2) as u32), color);
             }
         };
         let dx = (x2 - x1).abs();
@@ -5384,6 +5424,26 @@ fn normalize_file_path(path: &str) -> String {
         .filter(|part| !part.is_empty() && *part != ".")
         .collect::<Vec<_>>()
         .join("/")
+}
+
+/// Position of a file by guest path: the exact spelling wins, then the
+/// phone's case-insensitive file system applies (ASCII letters only).
+fn file_position(files: &[(String, Vec<u8>)], name: &str) -> Option<usize> {
+    files
+        .iter()
+        .position(|(entry, _)| entry == name)
+        .or_else(|| {
+            files
+                .iter()
+                .position(|(entry, _)| entry.eq_ignore_ascii_case(name))
+        })
+}
+
+/// Strips `prefix` from `path` without regard to ASCII letter case.
+fn strip_prefix_ignore_case<'a>(path: &'a str, prefix: &str) -> Option<&'a str> {
+    path.get(..prefix.len())
+        .filter(|head| head.eq_ignore_ascii_case(prefix))
+        .map(|_| &path[prefix.len()..])
 }
 
 pub fn rgb888_to_565(r: u32, g: u32, b: u32) -> u16 {
@@ -6136,6 +6196,96 @@ mod tests {
     }
 
     #[test]
+    fn file_names_resolve_ignoring_ascii_case() {
+        // The phone's file system ignores ASCII letter case, and games rely
+        // on it: an engine caches a package member under its stored spelling
+        // and later asks for it as spelled in a script.
+        let mut g = Guest::new(
+            GuestConfig::default(),
+            vec![("hero.frm".to_string(), b"frames".to_vec())],
+        );
+        let mode = g.cpu.mode();
+        let mut screen = crate::display::Screen::new(240, 320);
+        // Puts a path in the scratch buffer and points a register at it.
+        fn say(g: &mut Guest, register: reg::Reg, text: &[u8]) {
+            let address = g.scratch_buffer(text);
+            let mode = g.cpu.mode();
+            g.cpu.reg_set(mode, register, address);
+        }
+        // Writes a second path outside the single scratch buffer.
+        fn put(g: &mut Guest, address: u32, text: &[u8]) {
+            let base = address as usize;
+            g.mem[base..base + text.len()].copy_from_slice(text);
+            g.mem[base + text.len()] = 0;
+        }
+
+        say(&mut g, R0, b"HERO.FRM");
+        assert_eq!(g.swi_get_len(), 6);
+        assert_eq!(g.swi_info(), 1);
+        assert_eq!(
+            g.file_lookup("mythroad/Hero.Frm").as_deref(),
+            Some(&b"frames"[..])
+        );
+
+        // A file opened for writing under another spelling lands in the
+        // existing entry instead of forking a second one.
+        say(&mut g, R0, b"cache/UID.scene");
+        g.cpu.reg_set(mode, R1, 10);
+        let writer = g.swi_open() as u32;
+        assert_ne!(writer, 0);
+        let bytes = g.scratch_buffer(b"scene");
+        g.cpu.reg_set(mode, R0, writer);
+        g.cpu.reg_set(mode, R1, bytes);
+        g.cpu.reg_set(mode, R2, 5);
+        assert_eq!(g.swi_write(), 5);
+        assert_eq!(g.file_data("cache/UID.scene"), Some(&b"scene"[..]));
+
+        say(&mut g, R0, b"CACHE/Uid.Scene");
+        assert_eq!(g.swi_info(), 1);
+        g.cpu.reg_set(mode, R1, 1);
+        let reader = g.swi_open() as u32;
+        assert_ne!(reader, 0);
+        g.cpu.reg_set(mode, R0, reader);
+        g.cpu.reg_set(mode, R1, HEAP_BASE);
+        g.cpu.reg_set(mode, R2, 5);
+        assert_eq!(g.swi_read(), 5);
+        assert_eq!(g.guest_bytes(HEAP_BASE, 5).unwrap(), b"scene");
+
+        // Rename, remove and directories follow the same rule; a case-only
+        // rename keeps the file.
+        say(&mut g, R0, b"cache/uid.scene");
+        let new = HEAP_BASE + 64;
+        put(&mut g, new, b"cache/Scene.UID");
+        g.cpu.reg_set(mode, R1, new);
+        assert_eq!(g.dispatch(48, &mut screen), 0);
+        assert_eq!(g.dirty_file_names(), ["cache/Scene.UID"]);
+        assert_eq!(g.file_data("cache/scene.uid"), Some(&b"scene"[..]));
+        say(&mut g, R0, b"cache/SCENE.UID");
+        put(&mut g, new, b"cache/scene.UID");
+        assert_eq!(g.dispatch(48, &mut screen), 0);
+        assert_eq!(g.file_data("cache/Scene.uid"), Some(&b"scene"[..]));
+        assert_eq!(g.dirty_file_names(), ["cache/scene.UID"]);
+
+        say(&mut g, R0, b"cache/SCENE.UID");
+        assert_eq!(g.dispatch(47, &mut screen), 0);
+        assert_eq!(g.swi_info(), 8);
+        assert!(g.dirty_file_names().is_empty());
+        say(&mut g, R0, b"Save");
+        assert_eq!(g.dispatch(49, &mut screen), 0);
+        say(&mut g, R0, b"SAVE");
+        assert_eq!(g.swi_info(), 2);
+        assert_eq!(g.dispatch(50, &mut screen), 0);
+        assert_eq!(g.swi_info(), 8);
+        assert_eq!(
+            g.files
+                .iter()
+                .filter(|(entry, _)| !entry.is_empty())
+                .count(),
+            1
+        );
+    }
+
+    #[test]
     fn native_realloc_uses_old_and_new_lengths() {
         let mut g = guest();
         let mut screen = crate::display::Screen::new(240, 320);
@@ -6300,6 +6450,107 @@ mod tests {
         g.draw_bitmap_rop(src, 0, 0, 2, 2, 2, 0, 1, 1, 4);
         assert_eq!(g.r32(SCREENBUF), 0x0007_0006);
         assert_eq!(g.r32(SCREENBUF + 480), 0x000b_000a);
+    }
+
+    #[test]
+    fn native_drawing_follows_the_guest_screen_variables() {
+        // Guests render tiles into an off-screen buffer wider than the
+        // screen: they point `mr_screenBuf` at it and write `mr_screen_w`
+        // and `mr_screen_h` through the exported slot 91-93 addresses. The
+        // platform stride is that width, so every primitive must place
+        // pixel (x, y) at `y * mr_screen_w + x` and clip to the reported
+        // size instead of the configured screen size.
+        let mut g = guest();
+        let mode = g.cpu.mode();
+        let mut screen = crate::display::Screen::new(240, 320);
+        let (buf_var, width_var, height_var) = (
+            g.r32(TABLE_BASE + 91 * 4),
+            g.r32(TABLE_BASE + 92 * 4),
+            g.r32(TABLE_BASE + 93 * 4),
+        );
+        assert_eq!(g.r32(buf_var), SCREENBUF, "slot 91 exports mr_screenBuf");
+        assert_eq!(g.r32(width_var), 240, "slot 92 exports mr_screen_w");
+        assert_eq!(g.r32(height_var), 320, "slot 93 exports mr_screen_h");
+
+        let surface = g.heap_malloc(256 * 32 * 2);
+        let src = g.heap_malloc(8);
+        for index in 0..4u32 {
+            g.w16(src + index * 2, (index + 1) as u16);
+        }
+        g.w32(buf_var, surface);
+        g.w32(width_var, 256);
+        g.w32(height_var, 32);
+
+        // x = 250 lies beyond the 240-px screen but inside the surface.
+        g.draw_bitmap_rop(src, 250, 3, 2, 2, 2, 0, 0, 0, 2);
+        assert_eq!(g.r32(surface + (3 * 256 + 250) * 2), 0x0002_0001);
+        assert_eq!(g.r32(surface + (4 * 256 + 250) * 2), 0x0004_0003);
+
+        // The guest height clips: only the first source row fits at y = 31.
+        g.draw_bitmap_rop(src, 0, 31, 2, 2, 2, 0, 0, 0, 2);
+        assert_eq!(g.r32(surface + 31 * 256 * 2), 0x0002_0001);
+
+        g.cpu.reg_set(mode, R0, 200);
+        g.cpu.reg_set(mode, R1, 20);
+        g.cpu.reg_set(mode, R2, 0xf800);
+        assert_eq!(g.dispatch(119, &mut screen), 0);
+        assert_eq!(g.r16(surface + (20 * 256 + 200) * 2), 0xf800);
+
+        let sp = STACK_TOP - 16;
+        g.cpu.reg_set(mode, reg::SP, sp);
+        g.w32(sp, 0);
+        g.w32(sp + 4, 255);
+        g.w32(sp + 8, 0);
+        g.cpu.reg_set(mode, R0, 1);
+        g.cpu.reg_set(mode, R1, 2);
+        g.cpu.reg_set(mode, R2, 2);
+        g.cpu.reg_set(mode, R3, 1);
+        assert_eq!(g.dispatch(122, &mut screen), 0);
+        assert_eq!(g.r16(surface + (2 * 256 + 1) * 2), 0x07e0);
+        assert_eq!(g.r16(surface + (2 * 256 + 2) * 2), 0x07e0);
+        assert_eq!(g.r16(surface + (2 * 256 + 3) * 2), 0, "w/h are exclusive");
+
+        // A zero width leaves an empty surface: nothing is drawn.
+        g.w32(width_var, 0);
+        g.draw_bitmap_rop(src, 0, 0, 2, 2, 2, 0, 0, 0, 2);
+        g.cpu.reg_set(mode, R0, 0);
+        g.cpu.reg_set(mode, R1, 0);
+        g.cpu.reg_set(mode, R2, 0x07e0);
+        assert_eq!(g.dispatch(119, &mut screen), 0);
+        assert_eq!(g.r16(surface), 0);
+
+        // mr_platEx(401, w) returns the previous width and installs the new
+        // one, so the stride switches with it.
+        g.cpu.reg_set(mode, R0, 401);
+        g.cpu.reg_set(mode, R1, 128);
+        assert_eq!(g.dispatch(38, &mut screen), 0, "previous width was 0");
+        assert_eq!(g.r32(width_var), 128);
+        g.cpu.reg_set(mode, R0, 401);
+        g.cpu.reg_set(mode, R1, 256);
+        assert_eq!(g.dispatch(38, &mut screen), 128);
+        g.draw_bitmap_rop(src, 0, 1, 4, 1, 2, 0, 0, 0, 4);
+        assert_eq!(g.r32(surface + 256 * 2), 0x0002_0001);
+    }
+
+    #[test]
+    #[ignore = "interprets ~44 million guest instructions; run with --release"]
+    fn long_input_handler_runs_to_completion() {
+        // Some titles run a synchronous SDK check inside a key handler: tens
+        // of millions of instructions of pure guest code before the handler
+        // returns. The per-call cap has to sit above that, or the handler is
+        // cut off halfway and the title never gets past the check.
+        let mut g = guest();
+        g.c_function = EXT_BASE;
+        let passes = 11_000_000u32; // four instructions per pass
+        g.w32(EXT_BASE, 0xe59f_400c); // ldr r4, [pc, #12] -> the pass count
+        g.w32(EXT_BASE + 4, 0xe3a0_0000); // mov r0, #0
+        g.w32(EXT_BASE + 8, 0xe280_0001); // add r0, r0, #1
+        g.w32(EXT_BASE + 12, 0xe150_0004); // cmp r0, r4
+        g.w32(EXT_BASE + 16, 0x1aff_fffc); // bne EXT_BASE + 8
+        g.w32(EXT_BASE + 20, passes);
+        g.w32(EXT_BASE + 24, 0xe12f_ff1e); // bx lr
+        let mut screen = crate::display::Screen::new(240, 320);
+        assert_eq!(g.send_event(0, 20, 0, &mut screen).unwrap(), passes as i32);
     }
 
     #[test]
