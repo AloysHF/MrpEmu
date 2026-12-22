@@ -21,7 +21,7 @@
     "pixel_format": "rgb565"
   },
   "notes": {
-    "en": "Runs Sky-mobi mythroad (MRP) .mrp applications with a 240x320 RGB565 screen and feature-phone key mapping. Experimental: the MiniJ VM is not implemented yet.",
-    "zh": "运行斯凯 mythroad（MRP）平台的 .mrp 应用，240x320 RGB565 屏幕与功能机按键映射。实验性：MiniJ 虚拟机尚未实现。"
+    "en": "Runs Sky-mobi mythroad (MRP) .mrp applications with a 240x320 RGB565 screen and feature-phone key mapping. Enable the Virtual Phone Keypad core option to draw the keypad below the screen in portrait, or on side rails flanking the guest when the host display is held in landscape; RetroDroid hides its own overlay then. Experimental: the MiniJ VM is not implemented yet.",
+    "zh": "运行斯凯 mythroad（MRP）平台的 .mrp 应用，240x320 RGB565 屏幕与功能机按键映射。开启“虚拟手机键盘”核心选项后，竖屏时键盘位于画面下方，手机横屏时自动移到画面左右两侧，此时 RetroDroid 会隐藏自带按键层。实验性：MiniJ 虚拟机尚未实现。"
   }
 }
