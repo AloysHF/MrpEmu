@@ -194,6 +194,47 @@ fn rgb565_to_0rgb(pixel: u16) -> u32 {
     0xFF00_0000 | (u32::from(r) << 16) | (u32::from(g) << 8) | u32::from(b)
 }
 
+/// Presented canvas size: guest size, or the guest plus the keypad dock
+/// (portrait) / side rails (landscape).
+fn canvas_size(guest_width: u32, guest_height: u32, virtual_keypad: bool) -> (u32, u32) {
+    if !virtual_keypad {
+        return (guest_width, guest_height);
+    }
+    if guest_width > guest_height {
+        (
+            Layout::canvas_width(guest_width, guest_height),
+            guest_height,
+        )
+    } else {
+        (
+            guest_width,
+            Layout::canvas_height(guest_width, guest_height),
+        )
+    }
+}
+
+/// Compose the guest frame into a canvas-sized RGB565 buffer at the layout's
+/// guest origin, leaving the keypad area black for [`virtual_keypad::draw`].
+fn compose_frame(
+    guest_pixels: &[u16],
+    guest_width: u32,
+    guest_height: u32,
+    canvas_width: u32,
+    canvas_height: u32,
+) -> Vec<u16> {
+    let mut frame = vec![0u16; (canvas_width as usize) * (canvas_height as usize)];
+    let layout = Layout::new(guest_width, guest_height);
+    let guest_x = layout.guest_x() as usize;
+    let guest_y = layout.guest_y() as usize;
+    for row in 0..guest_height as usize {
+        let src = row * guest_width as usize;
+        let dst = (row + guest_y) * canvas_width as usize + guest_x;
+        frame[dst..dst + guest_width as usize]
+            .copy_from_slice(&guest_pixels[src..src + guest_width as usize]);
+    }
+    frame
+}
+
 /// Loads optional device files from the explicit or content-relative dir.
 fn load_device_files(machine: &mut MrpMachine, args: &Args) {
     if let Some(directory) = args
@@ -272,25 +313,30 @@ fn capture_screenshot(
     let nonzero = pixels.iter().filter(|&&pixel| pixel != 0).count();
     log::info!("frame nonzero={nonzero} colors={}", colors.len());
 
-    // When the keypad is enabled, extend the frame downward with the dock so
-    // the screenshot shows the same image a user sees in the window.
-    let canvas_height = if virtual_keypad {
-        Layout::canvas_height(width, height)
+    // When the keypad is enabled, present the guest frame inside the keypad
+    // canvas (dock below in portrait, side rails in landscape) so the
+    // screenshot shows the same image a user sees in the window.
+    let (canvas_width, canvas_height) = canvas_size(width, height, virtual_keypad);
+    let frame = if virtual_keypad {
+        let mut frame = compose_frame(pixels, width, height, canvas_width, canvas_height);
+        virtual_keypad::draw(&mut frame, canvas_width, canvas_height, width, height, None);
+        frame
     } else {
-        height
+        pixels.to_vec()
     };
-    let mut frame = vec![0u16; (width as usize) * (canvas_height as usize)];
-    frame[..(width as usize) * (height as usize)].copy_from_slice(pixels);
-    if virtual_keypad {
-        virtual_keypad::draw(&mut frame, width, canvas_height, height, None);
-    }
 
     let rgb: Vec<u8> = frame
         .iter()
         .flat_map(|&pixel| rgb565_to_rgb8(pixel))
         .collect();
-    image::save_buffer(path, &rgb, width, canvas_height, image::ColorType::Rgb8)
-        .with_context(|| format!("failed to save screenshot: {}", path.display()))?;
+    image::save_buffer(
+        path,
+        &rgb,
+        canvas_width,
+        canvas_height,
+        image::ColorType::Rgb8,
+    )
+    .with_context(|| format!("failed to save screenshot: {}", path.display()))?;
     log::info!("Screenshot saved to: {}", path.display());
     Ok(())
 }
@@ -433,22 +479,16 @@ fn main() -> Result<()> {
         }
     };
 
-    let (width, height) = (
-        usize::from(machine.screen().width()),
-        usize::from(machine.screen().height()),
+    let (guest_width, guest_height) = (
+        u32::from(machine.screen().width()),
+        u32::from(machine.screen().height()),
     );
-    let canvas_height = if args.virtual_keypad {
-        Layout::canvas_height(
-            u32::from(machine.screen().width()),
-            u32::from(machine.screen().height()),
-        ) as usize
-    } else {
-        height
-    };
+    let (canvas_width, canvas_height) = canvas_size(guest_width, guest_height, args.virtual_keypad);
+    let (canvas_width, canvas_height) = (canvas_width as usize, canvas_height as usize);
     let scale = args.scale as usize;
     let mut window = Window::new(
         &format!("MrpEmu — {}", machine.header().display_name),
-        width * scale,
+        canvas_width * scale,
         canvas_height * scale,
         WindowOptions::default(),
     )
@@ -456,7 +496,7 @@ fn main() -> Result<()> {
     window.set_target_fps(FRAME_RATE as usize);
     let window_text = WindowText::default();
     window.set_input_callback(Box::new(window_text.clone()));
-    let mut buffer = vec![0; width * canvas_height];
+    let mut buffer = vec![0; canvas_width * canvas_height];
     let frame_duration = Duration::from_secs_f64(1.0 / FRAME_RATE);
     let mut elapsed = Duration::ZERO;
     let mut keypad_hold = KeypadHold::default();
@@ -495,29 +535,33 @@ fn main() -> Result<()> {
             }
         }
 
-        // The pointer drives either the on-screen keypad (below the guest
-        // screen) or a guest touch (over it), never both in one frame.
+        // The pointer drives either the on-screen keypad (dock below or side
+        // rails around the guest screen) or a guest touch (over the guest
+        // view), never both in one frame.
         let mouse = window.get_unscaled_mouse_pos(MouseMode::Clamp);
         let down = window.is_active() && window.get_mouse_down(MouseButton::Left);
+        let layout = Layout::new(guest_width, guest_height);
         if let Some((x, y)) = mouse {
-            let canvas_x = (x as usize / scale).min(width - 1);
+            let canvas_x = (x as usize / scale).min(canvas_width - 1);
             let canvas_y = (y as usize / scale).min(canvas_height - 1);
-            if args.virtual_keypad && canvas_y >= height {
-                let layout = Layout::new(
-                    u32::from(machine.screen().width()),
-                    u32::from(machine.screen().height()),
-                );
+            if args.virtual_keypad && layout.in_keypad_area(canvas_x as i32, canvas_y as i32) {
                 let key = layout
                     .button_at(canvas_x as i32, canvas_y as i32)
                     .map(|button| button.key);
                 keypad_hold.set(if down { key } else { None });
-                // Clicks in the dock, including the gaps between buttons, are
-                // keypad input and never leak through as guest touches.
+                // Clicks in the keypad area, including the gaps between
+                // buttons, are keypad input and never leak through as guest
+                // touches.
                 machine.input_mut().release_touch();
             } else {
                 keypad_hold.clear();
-                let touch_x = canvas_x as u16;
-                let touch_y = (canvas_y as u16).min(machine.screen().height() - 1);
+                let (guest_x, guest_y) = if args.virtual_keypad {
+                    (layout.guest_x(), layout.guest_y())
+                } else {
+                    (0, 0)
+                };
+                let touch_x = (canvas_x as i32 - guest_x).clamp(0, guest_width as i32 - 1) as u16;
+                let touch_y = (canvas_y as i32 - guest_y).clamp(0, guest_height as i32 - 1) as u16;
                 machine.input_mut().set_touch(touch_x, touch_y, down);
             }
         } else {
@@ -534,22 +578,34 @@ fn main() -> Result<()> {
             anyhow::bail!("failed to start {}: {error}", args.mrp_path.display());
         }
 
-        buffer[..width * height].copy_from_slice(machine.screen().pixels());
+        let pixels = machine.screen().pixels();
         if args.virtual_keypad {
+            let guest_x = layout.guest_x() as usize;
+            let guest_y = layout.guest_y() as usize;
+            buffer.fill(0);
+            for row in 0..guest_height as usize {
+                let src = row * guest_width as usize;
+                let dst = (row + guest_y) * canvas_width + guest_x;
+                buffer[dst..dst + guest_width as usize]
+                    .copy_from_slice(&pixels[src..src + guest_width as usize]);
+            }
             virtual_keypad::draw(
                 &mut buffer,
-                u32::from(machine.screen().width()),
+                canvas_width as u32,
                 canvas_height as u32,
-                u32::from(machine.screen().height()),
+                guest_width,
+                guest_height,
                 keypad_hold.held(),
             );
+        } else {
+            buffer[..(guest_width * guest_height) as usize].copy_from_slice(pixels);
         }
-        let mut rgba = vec![0u32; width * canvas_height];
+        let mut rgba = vec![0u32; canvas_width * canvas_height];
         for (output, &pixel) in rgba.iter_mut().zip(buffer.iter()) {
             *output = rgb565_to_0rgb(pixel);
         }
         window
-            .update_with_buffer(&rgba, width, canvas_height)
+            .update_with_buffer(&rgba, canvas_width, canvas_height)
             .context("failed to present frame")?;
     }
 

@@ -116,8 +116,10 @@ Quick Menu → Core Options exposes:
   default. Because applications cache the screen size at boot, an explicit
   size takes effect after a content reset.
 - **Virtual Phone Keypad** (`disabled` | `enabled`, default `disabled`).
-  When enabled, the core presents a phone keypad below the guest screen and
-  grows the presented geometry to fit it. The keypad covers all guest keys —
+  When enabled, the core presents a phone keypad around the guest screen —
+  a 3×7 dock below in portrait, or two 3×4 side rails flanking a centred
+  guest in landscape — and grows the presented geometry to fit it. The keypad
+  covers all guest keys —
   left/right soft, OK, four directions, digits 0–9, `*`, and `#` — with the
   two call/hang-up cells of the down row left empty. A pointer press inside
   the keypad writes the guest key and suppresses the touch; a drag moves the

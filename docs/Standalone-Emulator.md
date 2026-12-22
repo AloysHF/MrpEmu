@@ -49,7 +49,7 @@ mrpemu [OPTIONS] <MRP_PATH>
 | `-S, --screenshot <PATH>` | path | Save a PNG of the presented frame and exit. Implies headless. |
 | `--screenshot-frames <COUNT>` | integer | Number of frames to run before capturing. Defaults to 200. |
 | `--press <FRAME:KEY>` | text | Scripted key press at an exact frame; repeatable. Headless and screenshot runs only. |
-| `--virtual-keypad` | flag | Show an interactive phone keypad below the game screen. The window grows by the keypad height and clicks in the keypad press the guest keys. |
+| `--virtual-keypad` | flag | Show an interactive phone keypad around the game screen: a dock below in portrait, or side rails in landscape. The window grows to fit it and clicks in the keypad press the guest keys. |
 | `--remap <GUEST_KEY:KEY>` | `GUEST_KEY:KEY` | Remap a guest key to a host key. Repeatable. |
 | `--volume <0-100>` | integer | Playback volume in percent. Defaults to 100; values above 100 fail the parse. |
 | `--persist-dir <DIR>` | path | Directory where guest-created files persist between runs. Loaded before the first frame and flushed when the run ends. |
@@ -177,7 +177,7 @@ mrpemu path/to/app.mrp --remap up:i --remap down:k --remap left:j --remap right:
 ```
 
 A connected physical gamepad uses the same RetroPad layout as the libretro
-core. Keyboard, gamepad and the optional keypad dock combine as a logical OR
+core. Keyboard, gamepad and the optional virtual keypad combine as a logical OR
 per guest key:
 
 | Phone input | RetroPad |
@@ -197,9 +197,16 @@ alias mappings.
 
 ### Virtual keypad
 
-`--virtual-keypad` docks a phone-shaped keypad below the game screen and
-grows the window by the keypad height, leaving the guest framebuffer
-untouched. The keypad is a 3-column grid:
+`--virtual-keypad` draws a phone-shaped keypad around the game screen,
+leaving the guest framebuffer untouched. The layout follows the guest screen
+orientation: a portrait screen keeps a 3×7 dock below the game, while a
+landscape screen splits the keys into two 3×4 side rails flanking the centred
+guest — directions, soft keys and OK on the left, the T9 digit pad plus `*`
+and `#` on the right. Each rail is vertically centred, and the call/hang-up
+cells stay empty because the guest has no such key codes. The window grows
+to fit the keypad area.
+
+The portrait keypad is a 3-column grid:
 
 | Row | Keys |
 | --- | --- |
