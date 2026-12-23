@@ -49,9 +49,11 @@ MrpEmu uses the `mrpemu` command, crates and libretro core identifiers.
   clock at 30 frames per second
 - **Feature-phone keypad model** — direction keys, OK, the left/right soft
   keys, and the number keys
-- **Virtual phone keypad** — an on-screen phone keypad drawn below the guest
-  screen (`--virtual-keypad` on desktop, `Virtual Phone Keypad` core option
-  in RetroArch), so the keypad keys are clickable without a physical keyboard
+- **Virtual phone keypad** — an on-screen phone keypad drawn around the guest
+  screen — a dock below in portrait, side rails in landscape, following the
+  host display orientation reported by the frontend
+  (`--virtual-keypad` on desktop, `Virtual Phone Keypad` core option in
+  RetroArch), so the keypad keys are clickable without a physical keyboard
 - **Key remapping** — rebind any guest key to any host key (`--remap`)
 - **In-memory guest filesystem** — packaged and session-created files,
   including resources from guest-loaded RAM packages and optional device files

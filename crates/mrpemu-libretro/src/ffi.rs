@@ -15,6 +15,11 @@ pub const ENVIRONMENT_SET_PIXEL_FORMAT: u32 = 10;
 pub const ENVIRONMENT_SET_INPUT_DESCRIPTORS: u32 = 11;
 pub const ENVIRONMENT_SET_SUPPORT_NO_GAME: u32 = 18;
 pub const ENVIRONMENT_SET_GEOMETRY: u32 = 37;
+/// Private extension shared with frontends: ask which way the host display is
+/// oriented. `data` points to a `u32` filled with 0 for portrait and 1 for
+/// landscape. Frontends without support return false, leaving the keypad
+/// layout on the guest screen aspect ratio.
+pub const ENVIRONMENT_GET_HOST_ORIENTATION: u32 = 0x2_0000 | 1;
 #[cfg(not(target_os = "emscripten"))]
 pub const ENVIRONMENT_GET_LOG_INTERFACE: u32 = 27;
 

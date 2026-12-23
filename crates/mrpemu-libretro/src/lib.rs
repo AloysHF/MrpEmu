@@ -31,7 +31,7 @@ use ffi::*;
 use mrpemu_core::audio::AudioPlayer;
 use mrpemu_core::emulator::FRAME_RATE;
 use mrpemu_core::save_state;
-use mrpemu_core::virtual_keypad::{self, KeypadHold, Layout};
+use mrpemu_core::virtual_keypad::{self, KeypadHold, KeypadOrientation, Layout};
 use mrpemu_core::{MrpKey, MrpMachine};
 
 const AUDIO_SAMPLE_RATE: u32 = 48_000;
@@ -153,6 +153,26 @@ pub(crate) fn call_environment(
     data: *mut c_void,
 ) -> bool {
     callback.is_some_and(|callback| unsafe { callback(command, data) })
+}
+
+/// Ask the frontend which way its display is oriented.
+///
+/// Frontends without this private extension return false, leaving the keypad
+/// layout on the guest screen aspect ratio.
+fn host_keypad_orientation(environment: EnvironmentCallback) -> KeypadOrientation {
+    let mut landscape: u32 = 0;
+    if !call_environment(
+        environment,
+        ENVIRONMENT_GET_HOST_ORIENTATION,
+        ptr::from_mut(&mut landscape).cast(),
+    ) {
+        return KeypadOrientation::Auto;
+    }
+    if landscape != 0 {
+        KeypadOrientation::Landscape
+    } else {
+        KeypadOrientation::Portrait
+    }
 }
 
 const ANALOG_DEADZONE: i16 = 0x4000;
@@ -503,14 +523,19 @@ pub unsafe extern "C" fn retro_get_system_av_info(info: *mut SystemAvInfo) {
                 mrpemu_core::display::DEFAULT_WIDTH,
                 mrpemu_core::display::DEFAULT_HEIGHT,
             ));
-        let height = presented_height(width, height, core.virtual_keypad);
+        let (presented_width, presented_height) = presented_size(
+            width,
+            height,
+            core.virtual_keypad,
+            host_keypad_orientation(core.callbacks.environment),
+        );
         *info = SystemAvInfo {
             geometry: GameGeometry {
-                base_width: u32::from(width),
-                base_height: height,
-                max_width: u32::from(width),
-                max_height: height,
-                aspect_ratio: f32::from(width) / height as f32,
+                base_width: presented_width,
+                base_height: presented_height,
+                max_width: presented_width,
+                max_height: presented_height,
+                aspect_ratio: presented_width as f32 / presented_height as f32,
             },
             timing: SystemTiming {
                 fps: FRAME_RATE,
@@ -520,13 +545,20 @@ pub unsafe extern "C" fn retro_get_system_av_info(info: *mut SystemAvInfo) {
     });
 }
 
-/// The height the core presents, including the keypad dock when enabled.
-fn presented_height(width: u16, height: u16, virtual_keypad: bool) -> u32 {
-    if virtual_keypad {
-        Layout::canvas_height(u32::from(width), u32::from(height))
-    } else {
-        u32::from(height)
+/// The presented size the core emits: guest size, or the guest plus the
+/// keypad dock (portrait) / side rails (landscape).
+fn presented_size(
+    width: u16,
+    height: u16,
+    virtual_keypad: bool,
+    orientation: KeypadOrientation,
+) -> (u32, u32) {
+    let width = u32::from(width);
+    let height = u32::from(height);
+    if !virtual_keypad {
+        return (width, height);
     }
+    Layout::with_orientation(width, height, orientation).canvas_size()
 }
 
 /// Report a changed presented size (from a live keypad toggle) so the
@@ -632,9 +664,11 @@ pub extern "C" fn retro_run() {
         }
 
         let virtual_keypad = core.0.virtual_keypad;
+        let orientation = host_keypad_orientation(environment);
         update_input(
             &mut emulator,
             virtual_keypad,
+            orientation,
             &mut core.0.keypad,
             |device, index, id| {
                 callbacks
@@ -649,33 +683,46 @@ pub extern "C" fn retro_run() {
         let screen = emulator.screen();
         let width = u32::from(screen.width());
         let height = u32::from(screen.height());
-        let presented_height = presented_height(screen.width(), screen.height(), virtual_keypad);
-        if core.0.presented != (width, presented_height) {
-            core.0.presented = (width, presented_height);
-            notify_display_geometry(environment, width, presented_height);
+        let (presented_width, presented_height) =
+            presented_size(screen.width(), screen.height(), virtual_keypad, orientation);
+        if core.0.presented != (presented_width, presented_height) {
+            core.0.presented = (presented_width, presented_height);
+            notify_display_geometry(environment, presented_width, presented_height);
         }
         if let Some(video_refresh) = callbacks.video_refresh {
             if virtual_keypad {
-                // Host the guest screen plus the dock in one RGB565 frame so
-                // the keypad sits below the game, not over it.
+                // Host the guest screen inside the keypad canvas: the dock sits
+                // below in portrait, the side rails flank the centred guest in
+                // landscape.
                 core.0
                     .video_frame
-                    .resize((width * presented_height) as usize, 0);
-                core.0.video_frame[..(width * height) as usize].copy_from_slice(screen.pixels());
+                    .resize((presented_width * presented_height) as usize, 0);
+                let layout = Layout::with_orientation(width, height, orientation);
+                let guest_x = layout.guest_x() as usize;
+                let guest_y = layout.guest_y() as usize;
+                let stride = presented_width as usize;
+                for row in 0..height as usize {
+                    let src = row * width as usize;
+                    let dst = (row + guest_y) * stride + guest_x;
+                    core.0.video_frame[dst..dst + width as usize]
+                        .copy_from_slice(&screen.pixels()[src..src + width as usize]);
+                }
                 let held = core.0.keypad.held();
-                virtual_keypad::draw(
+                virtual_keypad::draw_with_orientation(
                     &mut core.0.video_frame,
-                    width,
+                    presented_width,
                     presented_height,
+                    width,
                     height,
+                    orientation,
                     held,
                 );
                 unsafe {
                     video_refresh(
                         core.0.video_frame.as_ptr().cast(),
-                        width,
+                        presented_width,
                         presented_height,
-                        (width * 2) as usize,
+                        (presented_width * 2) as usize,
                     );
                 }
             } else {
@@ -705,6 +752,7 @@ pub extern "C" fn retro_run() {
 fn update_input(
     emulator: &mut MrpMachine,
     virtual_keypad: bool,
+    orientation: KeypadOrientation,
     keypad: &mut KeypadHold,
     read: impl Fn(u32, u32, u32) -> i16,
 ) {
@@ -712,7 +760,7 @@ fn update_input(
     let analog = |index, id| read(DEVICE_ANALOG, index, id);
     let keyboard = |id| read(DEVICE_KEYBOARD, 0, id) != 0;
     let states = combined_key_states(pad, analog, keyboard);
-    update_pointer(emulator, virtual_keypad, keypad, |id| {
+    update_pointer(emulator, virtual_keypad, orientation, keypad, |id| {
         read(DEVICE_POINTER, 0, id)
     });
 
@@ -730,6 +778,7 @@ fn update_input(
 fn update_pointer(
     emulator: &mut MrpMachine,
     virtual_keypad: bool,
+    orientation: KeypadOrientation,
     keypad: &mut KeypadHold,
     read: impl Fn(u32) -> i16,
 ) {
@@ -748,22 +797,35 @@ fn update_pointer(
     let height = screen.height();
     if virtual_keypad {
         // The pointer maps to the presented frame: the guest screen plus the
-        // keypad dock below it. Normalise against the full canvas, then decide
-        // whether it lands on the keypad or the guest screen.
-        let canvas_height = presented_height(width, height, true);
-        let canvas_x = pointer_to_pixel(x, width);
+        // keypad area. Normalise against the full canvas, then decide whether
+        // it lands on the keypad or the guest screen.
+        let (canvas_width, canvas_height) = presented_size(width, height, true, orientation);
+        let canvas_x = pointer_to_pixel(x, canvas_width as u16);
         let canvas_y = pointer_to_pixel(y, canvas_height as u16);
-        if canvas_y >= height {
-            let layout = Layout::new(u32::from(width), u32::from(height));
+        let layout = Layout::with_orientation(u32::from(width), u32::from(height), orientation);
+        if layout.in_keypad_area(i32::from(canvas_x), i32::from(canvas_y)) {
             let key = layout
                 .button_at(i32::from(canvas_x), i32::from(canvas_y))
                 .map(|button| button.key);
             keypad.set(if pressed { key } else { None });
-            // Clicks in the dock, including gaps, never leak as guest touches.
+            // Clicks in the keypad area, including gaps, never leak as guest
+            // touches.
             emulator.input_mut().release_touch();
             return;
         }
         keypad.clear();
+        let px = canvas_x
+            .saturating_sub(layout.guest_x() as u16)
+            .min(width - 1);
+        let py = canvas_y
+            .saturating_sub(layout.guest_y() as u16)
+            .min(height - 1);
+        if pressed {
+            emulator.input_mut().set_touch(px, py, true);
+        } else {
+            emulator.input_mut().release_touch();
+        }
+        return;
     }
 
     let px = pointer_to_pixel(x, width);
@@ -1087,6 +1149,7 @@ mod tests {
             update_input(
                 &mut emulator,
                 false,
+                KeypadOrientation::Auto,
                 &mut keypad,
                 |device, _index, id| match (device, id) {
                     (DEVICE_JOYPAD, JOYPAD_START) => 1,
@@ -1116,7 +1179,7 @@ mod tests {
         let down = layout.button_rect(2, 1).unwrap();
         let center_x = down.x + down.width / 2;
         let center_y = down.y + down.height / 2;
-        let canvas_height = presented_height(240, 320, true);
+        let (_, canvas_height) = presented_size(240, 320, true, KeypadOrientation::Auto);
         let pointer_x =
             ((center_x as i64) * 2 * i64::from(i16::MAX) / 240 - i64::from(i16::MAX)) as i16;
         let pointer_y = ((center_y as i64) * 2 * i64::from(i16::MAX) / canvas_height as i64
@@ -1125,6 +1188,7 @@ mod tests {
         update_input(
             &mut emulator,
             true,
+            KeypadOrientation::Auto,
             &mut keypad,
             |device, _index, id| match (device, id) {
                 (DEVICE_POINTER, POINTER_X) => pointer_x,
@@ -1142,6 +1206,7 @@ mod tests {
         update_input(
             &mut emulator,
             true,
+            KeypadOrientation::Auto,
             &mut keypad,
             |device, _index, id| match (device, id) {
                 (DEVICE_POINTER, POINTER_X) => pointer_x,
@@ -1532,7 +1597,7 @@ mod tests {
             true
         }
 
-        let height = presented_height(240, 320, true);
+        let (_, height) = presented_size(240, 320, true, KeypadOrientation::Auto);
         notify_display_geometry(Some(capture_geometry), 240, height);
         assert_eq!(*GEOMETRY.lock().unwrap(), Some((240, 559)));
     }
