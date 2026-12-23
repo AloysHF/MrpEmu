@@ -202,9 +202,10 @@ leaving the guest framebuffer untouched. The layout follows the guest screen
 orientation: a portrait screen keeps a 3×7 dock below the game, while a
 landscape screen splits the keys into two 3×4 side rails flanking the centred
 guest — directions, soft keys and OK on the left, the T9 digit pad plus `*`
-and `#` on the right. Each rail is vertically centred, and the call/hang-up
-cells stay empty because the guest has no such key codes. The window grows
-to fit the keypad area.
+and `#` on the right. Each rail is vertically centred, and the two outer
+cells of the down row render decorative green answer and red hang-up handset
+keys; the guest has no such key codes, so they never emit a key. The window
+grows to fit the keypad area.
 
 The portrait keypad is a 3-column grid:
 
@@ -212,7 +213,7 @@ The portrait keypad is a 3-column grid:
 | --- | --- |
 | 1 | Left soft / Up / Right soft |
 | 2 | Left / OK / Right |
-| 3 | Down (the call and hang-up cells stay empty) |
+| 3 | Answer / Down / Hang-up |
 | 4 | 1 / 2 / 3 |
 | 5 | 4 / 5 / 6 |
 | 6 | 7 / 8 / 9 |

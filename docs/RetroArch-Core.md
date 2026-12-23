@@ -53,8 +53,8 @@ layout as the [standalone emulator](Standalone-Emulator.md#optional-device-files
 - Content reset with the original screen geometry
 - RetroPad and keyboard (`RETRO_DEVICE_KEYBOARD`) input mapped to the phone
   keypad
-- An on-screen phone keypad drawn below the guest screen (Virtual Phone
-  Keypad core option)
+- An on-screen phone keypad drawn around the guest screen — a dock in
+  portrait, side rails in landscape (Virtual Phone Keypad core option)
 
 ## Controls
 
@@ -118,13 +118,18 @@ Quick Menu → Core Options exposes:
 - **Virtual Phone Keypad** (`disabled` | `enabled`, default `disabled`).
   When enabled, the core presents a phone keypad around the guest screen —
   a 3×7 dock below in portrait, or two 3×4 side rails flanking a centred
-  guest in landscape — and grows the presented geometry to fit it. The keypad
-  covers all guest keys —
-  left/right soft, OK, four directions, digits 0–9, `*`, and `#` — with the
-  two call/hang-up cells of the down row left empty. A pointer press inside
-  the keypad writes the guest key and suppresses the touch; a drag moves the
-  press between keys; a release lifts it. Pointer input over the guest screen
-  keeps working normally. Disabling it restores the previous geometry.
+  guest in landscape — and grows the presented geometry to fit it. The layout
+  follows the host display orientation reported by the frontend through the
+  private environment command `RETRO_ENVIRONMENT_GET_HOST_ORIENTATION`
+  (`0x20001`), falling back to the guest screen orientation when the frontend
+  does not report it. The keypad covers all guest keys — left/right soft, OK,
+  four directions, digits 0–9, `*`, and `#`. The two outer cells of the down
+  row render a green answer and a red hang-up handset key; the guest has no
+  call or hang-up key codes, so both are decorative and never emit a key. A
+  pointer press inside the keypad writes the guest key and suppresses the
+  touch; a drag moves the press between keys; a release lifts it. Pointer
+  input over the guest screen keeps working normally. Disabling it restores
+  the previous geometry.
 
 ## Save States and Save Data
 
