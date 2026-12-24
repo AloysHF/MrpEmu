@@ -2074,6 +2074,59 @@ impl Guest {
                         self.w32(length, 4);
                         MR_SUCCESS
                     }
+                    // 1207: convert a caller-owned UCS-2BE string into a
+                    // caller-owned GBK C string. The input is NUL-terminated
+                    // (input_len is only an upper bound), and output_len (the
+                    // first stack argument after r3) receives the GBK byte
+                    // length without the trailing NUL.
+                    1207 => {
+                        let input = self.cpu.reg_get(mode, R1);
+                        let input_len = self.cpu.reg_get(mode, R2) as usize;
+                        let output_field = self.cpu.reg_get(mode, R3);
+                        let output_len = self.stack_arg(0);
+                        let output_len_end = (output_len as usize).checked_add(4);
+                        let output_len_ok = output_len_end.is_some_and(|end| end <= self.mem.len());
+                        if input_len > 64 * 1024
+                            || !input_len.is_multiple_of(2)
+                            || (input == 0 && input_len != 0)
+                            || output_field == 0
+                            || output_len == 0
+                            || !output_len_ok
+                        {
+                            if output_len != 0 && output_len_ok {
+                                self.w32(output_len, 0);
+                            }
+                            return MR_FAILED;
+                        }
+                        self.w32(output_len, 0);
+                        let output = self.r32(output_field);
+                        if output == 0 {
+                            return MR_FAILED;
+                        }
+                        let Some(wide) = self.guest_bytes(input, input_len) else {
+                            return MR_FAILED;
+                        };
+                        let units = wide
+                            .as_chunks::<2>()
+                            .0
+                            .iter()
+                            .map(|bytes| u16::from_be_bytes(*bytes))
+                            .take_while(|&unit| unit != 0)
+                            .collect::<Vec<_>>();
+                        let decoded = String::from_utf16_lossy(&units);
+                        let (legacy, _, _) = encoding_rs::GBK.encode(&decoded);
+                        let Some(end) = (output as usize).checked_add(legacy.len() + 1) else {
+                            return MR_FAILED;
+                        };
+                        if end > self.mem.len() {
+                            return MR_FAILED;
+                        }
+                        self.mem[output as usize..output as usize + legacy.len()]
+                            .copy_from_slice(&legacy);
+                        self.w8(end as u32 - 1, 0);
+                        self.w32(output_len, legacy.len() as u32);
+                        MR_SUCCESS
+                    }
                     // 1302: set the playback volume (mrpoid reference
                     // semantics: the first argument is the level).
                     1302 => {
@@ -2976,12 +3029,14 @@ impl Guest {
                 trimmed_number(&text).parse::<i32>().unwrap_or(0)
             }
             19 => {
-                // strtoul
-                let text = self.guest_cstring(r0, 64);
-                let text = String::from_utf8_lossy(&text);
-                let base = if r2 == 16 { 16 } else { 10 };
-                u32::from_str_radix(trimmed_number(&text).trim_start_matches("0x"), base)
-                    .unwrap_or(0) as i32
+                // mr_strtoul(const char *nptr, char **endptr, int base):
+                // nptr in r0, endptr in r1, base in r2.
+                let text = self.guest_cstring(r0, 1024);
+                let (value, consumed) = strtoul_guest(&text, r2 as i32);
+                if r1 != 0 {
+                    self.w32(r1, r0.wrapping_add(consumed as u32));
+                }
+                value as i32
             }
             20 => {
                 // rand: simple LCG, seeded once from the clock.
@@ -3274,7 +3329,7 @@ impl Guest {
             }
             b'z' => self.storage_root = DEFAULT_STORAGE_ROOT.to_string(),
             b'x' => self.storage_root = "x:/".to_string(),
-            b'a' | b'b' | b'c' => {
+            b'a'..=b'c' => {
                 if path.len() > 1 && !matches!(path.get(1..3), Some(b":/" | b":\\")) {
                     return 1;
                 }
@@ -5382,6 +5437,79 @@ fn trimmed_number(text: &str) -> &str {
     text.trim()
 }
 
+/// C `strtoul` over a NUL-terminated guest string. Returns the parsed value
+/// and the number of bytes consumed (written back through `endptr`).
+fn strtoul_guest(text: &[u8], base: i32) -> (u32, usize) {
+    let digit_value = |byte: u8| -> u32 {
+        match byte {
+            b'0'..=b'9' => u32::from(byte - b'0'),
+            b'a'..=b'z' => u32::from(byte - b'a') + 10,
+            b'A'..=b'Z' => u32::from(byte - b'A') + 10,
+            _ => u32::MAX,
+        }
+    };
+    let is_hex_digit = |byte: u8| byte.is_ascii_hexdigit();
+    let mut index = 0usize;
+    while index < text.len() && matches!(text[index], b' ' | 0x09..=0x0d) {
+        index += 1;
+    }
+    let sign = text.get(index).copied();
+    let negative = sign == Some(b'-');
+    if negative || sign == Some(b'+') {
+        index += 1;
+    }
+    let rest = &text[index..];
+    let hex_prefix = rest.len() >= 3
+        && rest[0] == b'0'
+        && matches!(rest[1], b'x' | b'X')
+        && is_hex_digit(rest[2]);
+    let radix = match base {
+        0 if hex_prefix => 16,
+        0 if rest.first() == Some(&b'0') => 8,
+        0 => 10,
+        16 if hex_prefix => 16,
+        other => other,
+    };
+    if !(2..=36).contains(&radix) {
+        return (0, 0);
+    }
+    if radix == 16 && hex_prefix {
+        index += 2;
+    }
+    let digits_start = index;
+    let mut value = 0u32;
+    let mut overflow = false;
+    while let Some(byte) = text.get(index) {
+        let digit = digit_value(*byte);
+        if digit >= radix as u32 {
+            break;
+        }
+        match value
+            .checked_mul(radix as u32)
+            .and_then(|value| value.checked_add(digit))
+        {
+            Some(next) => value = next,
+            None => {
+                overflow = true;
+                value = u32::MAX;
+            }
+        }
+        index += 1;
+    }
+    if index == digits_start {
+        // No conversion: per C, endptr receives the original nptr.
+        return (0, 0);
+    }
+    let value = if overflow {
+        u32::MAX
+    } else if negative {
+        value.wrapping_neg()
+    } else {
+        value
+    };
+    (value, index)
+}
+
 /// Packs 24-bit RGB (as stored in a u32 by the guest) into RGB565.
 fn rgb_to_565(value: u32) -> u16 {
     let r = (value >> 16) & 0xFF;
@@ -6108,6 +6236,137 @@ mod tests {
         assert_eq!(guest.heap_malloc(64), high);
         assert_eq!(guest.heap_malloc(64), low);
         assert_eq!(guest.r32(sentinel), old_head);
+    }
+
+    #[test]
+    fn plat_ex_1207_converts_ucs2be_into_the_callers_buffer() {
+        let mut guest = guest();
+        let mut screen = crate::display::Screen::new(240, 320);
+        let mode = guest.cpu.mode();
+        let storage = guest.heap_malloc(256);
+        let input = storage;
+        let output = storage + 32;
+        let output_field = storage + 64;
+        let stack = storage + 72;
+        let output_len = storage + 80;
+        // "测试test" plus a trailing UTF-16 NUL.
+        guest.mem[input as usize..input as usize + 14].copy_from_slice(&[
+            0x6d, 0x4b, 0x8b, 0xd5, 0x00, 0x74, 0x00, 0x65, 0x00, 0x73, 0x00, 0x74, 0x00, 0x00,
+        ]);
+        guest.mem[output as usize..output as usize + 32].fill(0xcc);
+        guest.w32(output_field, output);
+        guest.w32(stack, output_len);
+        guest.w32(output_len, 99);
+        guest.cpu.reg_set(mode, R0, 1207);
+        guest.cpu.reg_set(mode, R1, input);
+        guest.cpu.reg_set(mode, R2, 14);
+        guest.cpu.reg_set(mode, R3, output_field);
+        guest.cpu.reg_set(mode, reg::SP, stack);
+
+        assert_eq!(guest.dispatch(38, &mut screen), 0);
+        assert_eq!(guest.r32(output_len), 8);
+        assert_eq!(
+            guest.guest_bytes(output, 10).unwrap(),
+            [0xb2, 0xe2, 0xca, 0xd4, b't', b'e', b's', b't', 0, 0xcc]
+        );
+
+        // The same string without the terminator in input_len.
+        guest.mem[output as usize..output as usize + 32].fill(0xcc);
+        guest.w32(output_len, 99);
+        guest.cpu.reg_set(mode, R2, 12);
+        assert_eq!(guest.dispatch(38, &mut screen), 0);
+        assert_eq!(guest.r32(output_len), 8);
+        assert_eq!(
+            guest.guest_bytes(output, 10).unwrap(),
+            [0xb2, 0xe2, 0xca, 0xd4, b't', b'e', b's', b't', 0, 0xcc]
+        );
+    }
+
+    #[test]
+    fn plat_ex_1207_rejects_invalid_buffers_without_writing_past_memory() {
+        let mut guest = guest();
+        let mut screen = crate::display::Screen::new(240, 320);
+        let mode = guest.cpu.mode();
+        let storage = guest.heap_malloc(64);
+        let stack = storage;
+        let output_len = storage + 8;
+        let output_field = storage + 16;
+        let input = storage + 32;
+        guest.mem[input as usize..input as usize + 2].copy_from_slice(&[0x00, b'A']);
+        guest.w32(stack, output_len);
+        guest.w32(output_len, 99);
+        guest.cpu.reg_set(mode, R0, 1207);
+        guest.cpu.reg_set(mode, R1, 0);
+        guest.cpu.reg_set(mode, R2, 3);
+        guest.cpu.reg_set(mode, R3, 0);
+        guest.cpu.reg_set(mode, reg::SP, stack);
+
+        assert_eq!(guest.dispatch(38, &mut screen), -1);
+        assert_eq!(guest.r32(output_len), 0);
+
+        // An output buffer that would extend past guest memory fails before
+        // any byte is written.
+        let last = guest.mem.len() - 1;
+        guest.mem[last] = 0xaa;
+        guest.w32(output_field, last as u32);
+        guest.w32(output_len, 99);
+        guest.cpu.reg_set(mode, R1, input);
+        guest.cpu.reg_set(mode, R2, 2);
+        guest.cpu.reg_set(mode, R3, output_field);
+
+        assert_eq!(guest.dispatch(38, &mut screen), -1);
+        assert_eq!(guest.r32(output_len), 0);
+        assert_eq!(guest.mem[last], 0xaa);
+    }
+
+    #[test]
+    fn strtoul_reads_base_from_r2_with_r1_as_endptr() {
+        let mut guest = guest();
+        let mut screen = crate::display::Screen::new(240, 320);
+        let mode = guest.cpu.mode();
+        let storage = guest.heap_malloc(128);
+        let text = storage;
+        guest.mem[text as usize..text as usize + 7].copy_from_slice(b"123abc\0");
+        let endptr = storage + 32;
+        guest.w32(endptr, 0);
+        guest.cpu.reg_set(mode, R0, text);
+        guest.cpu.reg_set(mode, R1, endptr);
+        guest.cpu.reg_set(mode, R2, 10);
+
+        assert_eq!(guest.dispatch(19, &mut screen), 123);
+        assert_eq!(guest.r32(endptr), text + 3);
+
+        // Out-of-range or null endptr pointers must not change the result.
+        guest.cpu.reg_set(mode, R1, 0xBEEFF000);
+        assert_eq!(guest.dispatch(19, &mut screen), 123);
+        guest.cpu.reg_set(mode, R1, 0);
+        assert_eq!(guest.dispatch(19, &mut screen), 123);
+    }
+
+    #[test]
+    fn strtoul_follows_c_radix_and_sign_rules() {
+        let mut guest = guest();
+        let mut screen = crate::display::Screen::new(240, 320);
+        let mode = guest.cpu.mode();
+        let storage = guest.heap_malloc(128);
+        let text = storage;
+        let endptr = storage + 32;
+        let mut parse = |bytes: &[u8], base: u32| -> (i32, u32) {
+            guest.mem[text as usize..text as usize + bytes.len()].copy_from_slice(bytes);
+            guest.w32(endptr, 0);
+            guest.cpu.reg_set(mode, R0, text);
+            guest.cpu.reg_set(mode, R1, endptr);
+            guest.cpu.reg_set(mode, R2, base);
+            (guest.dispatch(19, &mut screen), guest.r32(endptr))
+        };
+
+        assert_eq!(parse(b"0x10\0", 0), (16, text + 4));
+        assert_eq!(parse(b"ff\0", 16), (255, text + 2));
+        assert_eq!(parse(b"010\0", 0), (8, text + 3));
+        assert_eq!(parse(b"0x10\0", 10), (0, text + 1));
+        assert_eq!(parse(b"  -0x1f\0", 0), (-31, text + 7));
+        assert_eq!(parse(b"zz\0", 10), (0, text));
+        assert_eq!(parse(b"4294967296\0", 10), (-1, text + 10));
     }
 
     fn guest() -> Guest {

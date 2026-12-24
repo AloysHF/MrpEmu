@@ -974,6 +974,7 @@ impl Vm {
             .expect("test closure must run")
     }
 }
+#[allow(clippy::items_after_test_module)]
 #[cfg(test)]
 mod tests {
     use super::*;
