@@ -112,6 +112,9 @@ Each call into guest code is capped at 128 million instructions, the same
 for boot, timer, and input callbacks: a runaway handler surfaces as an error
 instead of a hang, while long synchronous work inside a key handler (an SDK
 memory check, resource decoding) still runs to completion.
+The ext bridge implements the three-argument `mr_strtoul` (including `endptr`
+write-back and base autodetection) and the `mr_platEx` 1207 UCS-2BE to GBK
+conversion into a caller-owned buffer.
 
 ### Audio
 
