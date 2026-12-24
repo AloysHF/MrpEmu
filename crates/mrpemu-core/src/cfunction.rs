@@ -3329,7 +3329,7 @@ impl Guest {
             }
             b'z' => self.storage_root = DEFAULT_STORAGE_ROOT.to_string(),
             b'x' => self.storage_root = "x:/".to_string(),
-            b'a' | b'b' | b'c' => {
+            b'a'..=b'c' => {
                 if path.len() > 1 && !matches!(path.get(1..3), Some(b":/" | b":\\")) {
                     return 1;
                 }
