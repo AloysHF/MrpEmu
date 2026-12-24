@@ -324,6 +324,7 @@ pub fn short_type_name(code: i32) -> &'static str {
     }
 }
 
+#[allow(clippy::items_after_test_module)]
 #[cfg(test)]
 mod tests {
     use super::*;
