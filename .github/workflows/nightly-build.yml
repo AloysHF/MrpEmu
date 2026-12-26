@@ -771,10 +771,10 @@ jobs:
           # Generate the per-core game library configuration header used by
           # the fork's PS Vita static-core setup.
           cat > retroarch/psv_core_setup.h <<'EOF'
-          #define PSV_CORE_GAME_DIR "ux0:/data/mrp"
+          #define PSV_CORE_GAME_DIR "ux0:/retrovita/roms/mrpemu"
           #define PSV_CORE_GAME_EXTENSIONS "mrp"
           #define PSV_CORE_NAME "MrpEmu"
-          #define PSV_CORE_PLAYLIST_FILE "mrp.lpl"
+          #define PSV_CORE_PLAYLIST_FILE "mrpemu.lpl"
           EOF
           cp res/logo_psv.png retroarch/pkg/vita/assets/ICON0.PNG
           make -C retroarch -f Makefile.vita HAVE_VITAGLES=1 VITA_TITLE_ID=MRPE00001 VITA_TITLE_NAME="MrpEmu RetroArch" -j"$(nproc)"
