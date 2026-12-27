@@ -16,222 +16,46 @@
   <a href="https://qm.qq.com/q/LAO7DKAWUC"><img src="https://img.shields.io/badge/QQ%E7%BE%A4-Join%20Us-12B7F5?logo=tencent-qq&logoColor=white" alt="QQ Group"></a>
 </p>
 
-MrpEmu is a Rust emulator for the mythroad (MRP) application platform — the
-download-and-run application ecosystem that Sky-mobi operated on MTK-based
+MrpEmu is a pure-Rust high-level emulator for the mythroad (MRP) application
+platform — the download-and-run ecosystem that Sky-mobi operated on MTK-based
 feature phones. Applications ship as `.mrp` packages containing MiniJ VM
 bytecode plus optional native (`ext`) ARM libraries, run on 240×320 RGB565
-screens, and store their text in GBK. MrpEmu loads these packages and, through
-a pure-Rust high-level emulation of the platform, aims to run them on the
-desktop, in RetroArch, and in the browser.
-
-MrpEmu uses the `mrpemu` command, crates and libretro core identifiers.
-
-## Status
-
-> **Experimental (version 0.1.0).** MrpEmu executes MiniJ bytecode and native
-> ARM/Thumb extensions and presents game frames in the desktop frontend and
-> the libretro core. Compatibility varies by application. See
-> [Game Compatibility](docs/Game-Compatibility.md) for the verification criteria.
+screens, and store their text in GBK. MrpEmu runs them on the desktop, in
+RetroArch, and in the browser.
 
 ## Features
 
-### Implemented
+- **`.mrp` package parsing** — header metadata, file list, and gzip members, with GBK text decoding
+- **Application execution** — MiniJ interpretation, an ARM/Thumb interpreter, and high-level phone-service implementations
+- **Resolution database** — 240×320 RGB565 by default, with a checksum-keyed database restoring known builds' original sizes and a `--resolution` / Resolution core option override; package and folder names never influence screen size, and both frontends run at 30 fps
+- **Input** — feature-phone keypad model with `--remap`, physical gamepad, and an on-screen virtual keypad that docks below in portrait or forms side rails in landscape
+- **Guest storage** — in-memory filesystem for packaged, session-created, and RAM-package files, with per-game file persistence and versioned, checksummed save states
+- **Offline network simulation** — platform network calls are answered locally and never open an external connection; mounting real plugins through the system directory avoids the download entirely
+- **Shared audio and volume** — Standard MIDI Files, PCM WAV, MP3, and AMR-NB across all builds, with live `--volume` / Audio Volume scaling
+- **Three frontends** — standalone `mrpemu` desktop binary (minifb), `mrpemu_libretro` core, and a WebAssembly [browser player](https://AloysHF.github.io/MrpEmu/play.html) that keeps files local
 
-- **`.mrp` package parsing** — header metadata, the file list, and gzip
-  members, with GBK text decoding
-- **Application execution** — MiniJ interpretation, an ARM/Thumb interpreter,
-  and high-level implementations of phone services
-- **RGB565 framebuffer** — 240×320 by default. A shipped resolution
-  database maps known package builds (content checksum) to their original
-  screen size (240×400, 320×480, 480×800 and others), and an explicit
-  `--resolution` / Resolution core option overrides it. Package and folder
-  names never influence the screen size. Both frontends advance the guest
-  clock at 30 frames per second
-- **Feature-phone keypad model** — direction keys, OK, the left/right soft
-  keys, and the number keys
-- **Virtual phone keypad** — an on-screen phone keypad drawn around the guest
-  screen — a dock below in portrait, side rails in landscape, following the
-  host display orientation reported by the frontend
-  (`--virtual-keypad` on desktop, `Virtual Phone Keypad` core option in
-  RetroArch), so the keypad keys are clickable without a physical keyboard
-- **Key remapping** — rebind any guest key to any host key (`--remap`)
-- **In-memory guest filesystem** — packaged and session-created files,
-  including resources from guest-loaded RAM packages and optional device files
-- **Guest file persistence and save states** — guest-created files persist to
-  a per-game directory (desktop `--persist-dir`, RetroArch save directory),
-  and the full machine state snapshots to a versioned, checksummed save
-  state on every frontend
-- **Offline network simulation** — platform network calls are answered
-  inside the emulator: host names resolve to a local address, connections
-  succeed, and the store download endpoint delivers a package so plugin
-  downloads finish. No external connection is ever opened. Mounting the
-  real plugins through the system directory avoids the download entirely.
-- **Playback volume** — `--volume` on desktop and an Audio Volume core
-  option in RetroArch scale every decoded format live (the guest's own
-  volume command routes into the same control)
-- **Standalone desktop frontend** — the `mrpemu` binary (minifb): loads an
-  `.mrp` file and opens a scaled window; keyboard and physical gamepad input
-  use the same key mapping as the libretro core
-- **Libretro core** — `mrpemu_libretro` presents RGB565 game frames and maps
-  RetroPad controls (including analog sticks and the L3 number layer),
-  keyboard input (`RETRO_DEVICE_KEYBOARD`) and touchscreen or mouse input to
-  the phone
-- **Shared audio** — plays Standard MIDI Files, PCM WAV, MP3, and AMR-NB in the desktop, libretro, and EmulatorJS builds
+## Quick Start
 
-### Planned (Roadmap)
-
-- **Platform service coverage and game compatibility**
-- **Network services** — the platform's online features
-
-## Usage
-
-### Standalone Mode
-
-```bash
-cargo run --release -p mrpemu -- path/to/app.mrp
-```
-
-Use `--system-dir path/to/device-files` to load optional Mythroad plugins
-and fonts. For RetroArch, use its configured System/BIOS directory.
-Use `--remap GUEST_KEY:KEY` (repeatable, e.g. `--remap enter:space`) to
-rebind a guest key in the standalone window.
-
-Headless runs and PNG captures do not open a window. The command below runs
-200 deterministic frames and saves the presented frame:
-
-```bash
-mrpemu path/to/app.mrp --screenshot shot.png --screenshot-frames 200 \
-  --press 30:lsk --press 65:ok
-```
-
-`--press` repeats `frame:key` pairs (`up`, `down`, `left`, `right`, `ok`,
-`lsk`, `rsk`, `0`-`9`, `star`, `pound`). To capture a whole corpus, run
-`scripts/batch-screenshots.ps1 -GameDirectory <dir>`; it builds the release
-binary when `-Binary` is omitted and writes PNGs to `docs/images`.
-Add `-Press 30:lsk,60:lsk,90:lsk` to apply one bring-up schedule to every
-package; verified per-title overrides live in the script's `$recipes` table.
-
-See the [Standalone Emulator](docs/Standalone-Emulator.md) guide for the
-full option list and key mappings.
-
-### RetroArch Mode
-
-See the [RetroArch Core](docs/RetroArch-Core.md) guide for installation and
-the current feature set.
-
-### Browser Mode (EmulatorJS)
-
-The project site hosts a browser player at
-<https://AloysHF.github.io/MrpEmu/play.html>. It runs a local `.mrp` file
-through the WASM libretro core with [EmulatorJS](https://emulatorjs.org).
-Files stay in the browser and are never uploaded. Application coverage is
-still limited, so not every package runs.
-
-The Pages workflow fetches the pinned EmulatorJS runtime and the
-`mrpemu-emulatorjs.zip` core from the rolling `nightly-build` release. See
-[EmulatorJS Core](docs/EmulatorJS-Core.md) to host the core in your own page.
-
-## Building
-
-Requires [Rust](https://www.rust-lang.org/tools/install) (stable); the
-workspace uses edition 2021. Use `cargo build --workspace` to build both
-frontends and the shared core. A plain `cargo build` builds the libretro core
-and its dependencies.
-
-### Standalone Mode
+Requires [Rust](https://www.rust-lang.org/tools/install) (stable). Application packages are not included; supply legally obtained `.mrp` files separately.
 
 ```bash
 cargo build -p mrpemu --release
-cargo run -p mrpemu --release -- path/to/app.mrp
+target/release/mrpemu path/to/app.mrp
 ```
 
-### Libretro Core (for RetroArch)
-
-```bash
-cargo build -p mrpemu-libretro --release
-```
-
-The binary is produced at `target/release/mrpemu.dll` (`libmrpemu.so` on
-Linux, `libmrpemu.dylib` on macOS). Rename it to `mrpemu_libretro.<ext>`
-before placing it in RetroArch's `cores/` directory.
-
-For Android cross-compilation, see [Android Libretro Core](docs/Android-Libretro-Core.md).
-For iOS, see [iOS Libretro Core](docs/iOS-Libretro-Core.md).
-
-### EmulatorJS Core (Browser)
-
-The EmulatorJS bundles need an activated emsdk, `p7zip`, and a nightly
-toolchain that can rebuild std:
-
-```bash
-cargo +nightly build -p mrpemu-libretro \
-  --target wasm32-unknown-emscripten --profile wasm-release \
-  -Zbuild-std=std,panic_abort
-
-scripts/build-emulatorjs-core.sh
-```
-
-The result is `out/mrpemu-emulatorjs.zip`. See
-[EmulatorJS Core](docs/EmulatorJS-Core.md) for requirements and host layout.
-
-## Architecture
-
-```
-crates/
-├── mrpemu-core/         # Platform-independent emulator engine (library)
-├── mrpemu/              # Standalone desktop frontend, minifb (binary: mrpemu)
-└── mrpemu-libretro/     # Libretro core (cdylib: mrpemu_libretro.{dll,so,dylib})
-```
-
-- **`mrpemu-core`** — package parsing, MiniJ and ARM/Thumb execution, the
-  `mrc_` service bridge, the framebuffer, phone input, and guest storage.
-- **`mrpemu`** — the standalone desktop frontend: command line, window loop,
-  keyboard, physical gamepad and mouse input.
-- **`mrpemu-libretro`** — content loading, video, and input for RetroArch
-  and other libretro frontends.
-
-See [Architecture](docs/architecture.md) for the platform background, the
-layered design, and the current implementation status.
-
-## Game Compatibility
-
-See [Game Compatibility](docs/Game-Compatibility.md) for the verification
-criteria and the captured 105-title hot-game table with screenshots.
-The project website mirrors that table as a filterable gallery at
-<https://AloysHF.github.io/MrpEmu/#gallery>.
+- **Desktop**: [Standalone Emulator](docs/Standalone-Emulator.md) — options, key mappings, virtual keypad, and headless screenshots
+- **RetroArch**: [RetroArch Core](docs/RetroArch-Core.md) — installation, core options, and RetroPad mapping
+- **Browser**: [EmulatorJS Core](docs/EmulatorJS-Core.md) — online player and self-hosting
 
 ## Documentation
 
-- [Architecture](docs/architecture.md)
-- [MRP Application Format](docs/Mrp-Format.md)
-- [Standalone Emulator](docs/Standalone-Emulator.md)
-- [RetroArch Core](docs/RetroArch-Core.md)
-- [Android Libretro Core](docs/Android-Libretro-Core.md)
-- [iOS Libretro Core](docs/iOS-Libretro-Core.md)
-- [EmulatorJS Core](docs/EmulatorJS-Core.md)
-- [Game Compatibility](docs/Game-Compatibility.md)
-- [Contributing](docs/CONTRIBUTING.md)
-- [Release Process](docs/Release-Process.md)
-
-## Testing
-
-Run the tests:
-
-```bash
-cargo test --workspace
-```
-
-Application packages are not included. Supply legally obtained `.mrp` files
-separately.
-
-## Contributing
-
-Contributions are welcome! Whether you're interested in format research, the
-MiniJ VM, the service bridge, documentation, or
-compatibility testing, we'd love your help. See
-[CONTRIBUTING.md](docs/CONTRIBUTING.md) for details.
+- [Architecture](docs/architecture.md) — workspace layout, platform background, MiniJ/`mrc_` bridges, and implementation status
+- [MRP Application Format](docs/Mrp-Format.md) — package layout and GBK text encoding
+- [Game Compatibility](docs/Game-Compatibility.md) — verification criteria and the 105-title hot-game gallery
+- [Standalone Emulator](docs/Standalone-Emulator.md) and [RetroArch Core](docs/RetroArch-Core.md)
+- Libretro cores: [Android](docs/Android-Libretro-Core.md), [iOS](docs/iOS-Libretro-Core.md), [PS Vita](docs/PSV-Libretro-Core.md), [Switch](docs/Switch-Libretro-Core.md), [EmulatorJS](docs/EmulatorJS-Core.md)
+- [Contributing](docs/CONTRIBUTING.md) and [Release Process](docs/Release-Process.md)
 
 ## License
 
-This project is licensed under the [GNU General Public License v3.0 or
-later](LICENSE) (GPL-3.0-or-later).
+This project is licensed under the [GNU General Public License v3.0 or later](LICENSE) (GPL-3.0-or-later).

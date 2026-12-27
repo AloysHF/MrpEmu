@@ -36,6 +36,9 @@ Status levels used in the table:
 
 ## Hot-game corpus
 
+The project website mirrors the compatibility table as a filterable gallery at
+<https://AloysHF.github.io/MrpEmu/#gallery>.
+
 The local test corpus is `tmp/mrp_game/热门游戏` with 105 `.mrp` packages; packages are not committed. Each package was captured twice with the standalone frontend: 200 frames idle, and 200 frames with left-soft-key presses at frames 30, 60, 90, 120, 150 and 180. The richer screen is shown below. Six packages use the idle capture because the scripted run either faulted or produced a less informative screen; their notes say so.
 
 Reproduce the table images (all 105 files, about a minute) with:
