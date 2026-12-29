@@ -104,7 +104,7 @@ pub(crate) fn encode_value<T: Serialize>(
         return Err(SaveStateError::TooLarge);
     }
 
-    let payload = lz4_flex::compress(&decoded);
+    let payload = lz4_flex::block::compress(&decoded);
     if payload.len() > SERIALIZED_SIZE - HEADER_SIZE {
         return Err(SaveStateError::TooLarge);
     }
@@ -151,7 +151,7 @@ pub(crate) fn decode_payload(input: &[u8], expected_content_crc32: u32) -> Resul
         return Err(SaveStateError::ChecksumMismatch);
     }
 
-    lz4_flex::decompress(payload, decoded_len)
+    lz4_flex::block::decompress(payload, decoded_len)
         .map_err(|error| SaveStateError::Decompress(error.to_string()))
 }
 
