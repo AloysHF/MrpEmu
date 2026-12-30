@@ -61,11 +61,11 @@ MrpEmu uses the `mrpemu` command, crates and libretro core identifiers.
   a per-game directory (desktop `--persist-dir`, RetroArch save directory),
   and the full machine state snapshots to a versioned, checksummed save
   state on every frontend
-- **Offline network simulation** — platform network calls are answered
-  inside the emulator: host names resolve to a local address, connections
-  succeed, and the store download endpoint delivers a package so plugin
-  downloads finish. No external connection is ever opened. Mounting the
-  real plugins through the system directory avoids the download entirely.
+- **Offline network simulation** — the local store resolves available
+  packages by ID. Registration and SMS results are simulated entirely
+  on-device. No connection, message or charge leaves the emulator.
+  Applications that execute a plugin still need its original file in the
+  system directory, for example `plugins/netpay.mrp`.
 - **Playback volume** — `--volume` on desktop and an Audio Volume core
   option in RetroArch scale every decoded format live (the guest's own
   volume command routes into the same control)

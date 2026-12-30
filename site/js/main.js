@@ -685,7 +685,7 @@
       "image": "images/hot/斯芬克斯神兽传说3(破解版).png",
       "status": "Partial",
       "capture": "900f + lsk 30,620,660,740 + ok 700 + rsk 800",
-      "note": "Village map with the hero and the opening dialog after the prologue; gameplay reached, in-game controls unverified."
+      "note": "Opening village after the prologue. With the original plugins/netpay.mrp mounted, the first herb-gathering quest loads. Later quests are unverified."
     },
     {
       "n": 62,

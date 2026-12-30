@@ -241,3 +241,48 @@ fn new_game_passes_the_loading_tip_into_the_map() {
     );
     assert!(map_steady, "the game did not stay on its map");
 }
+
+/// The opening village precedes a mandatory plugin call. A stale download
+/// used to shadow the mounted plugin and send the player back to the title.
+#[test]
+#[ignore = "requires the local reference corpus and MRPEMU_SYSTEM_DIR"]
+fn village_story_reaches_the_first_quest_with_a_mounted_plugin() {
+    let path = corpus_root().join("斯芬克斯神兽传说3(破解版).mrp");
+    let mut machine = MrpMachine::from_path(&path).unwrap();
+    let system = PathBuf::from(std::env::var_os("MRPEMU_SYSTEM_DIR").expect("MRPEMU_SYSTEM_DIR"));
+    let plugin = "plugins/netpay.mrp";
+    machine
+        .vfs_mut()
+        .write(plugin, std::fs::read(system.join(plugin)).unwrap());
+    let cache = std::env::temp_dir().join(format!("mrpemu-plugin-test-{}", std::process::id()));
+    std::fs::create_dir(&cache).unwrap();
+    std::fs::create_dir(cache.join("plugins")).unwrap();
+    std::fs::copy(&path, cache.join(plugin)).unwrap();
+    machine.set_persist_dir(&cache);
+    let mut presses = vec![
+        (30, MrpKey::LeftSoft),
+        (620, MrpKey::LeftSoft),
+        (660, MrpKey::LeftSoft),
+        (700, MrpKey::Ok),
+        (740, MrpKey::LeftSoft),
+        (800, MrpKey::RightSoft),
+    ];
+    presses.extend((850..=4900).step_by(40).map(|frame| (frame, MrpKey::Ok)));
+    let tick = Duration::from_secs_f64(1.0 / FRAME_RATE);
+    for frame in 0..4950 {
+        for &(start, key) in &presses {
+            if frame == start {
+                machine.input_mut().press(key);
+            } else if frame == start + 1 {
+                machine.input_mut().release(key);
+            }
+        }
+        machine.run_frame_at(tick * frame);
+    }
+    std::fs::remove_dir_all(cache).unwrap();
+    let guest = machine.guest_ref().unwrap();
+    assert!(
+        guest.file_data("gsscsc/1001/task0.spt").is_some(),
+        "first quest script never loaded"
+    );
+}

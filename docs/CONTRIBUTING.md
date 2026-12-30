@@ -77,7 +77,8 @@ they need the local corpus under `tmp/mrp_game`. Run them in release mode,
 since they interpret hundreds of frames per title:
 
 ```bash
-# Title gates: packages named in the compatibility table
+# The first-quest test requires the original plugins/netpay.mrp.
+export MRPEMU_SYSTEM_DIR=path/to/device-files
 cargo test --release -p mrpemu-core --test hot_titles -- --ignored
 # Corpus survey (CORPUS_HOT=1 restricts it to the hot-game set)
 CORPUS_HOT=1 cargo test --release -p mrpemu-core --test corpus_smoke -- --ignored --nocapture

@@ -466,6 +466,9 @@ pub struct Guest {
     pub files: Vec<(String, Vec<u8>)>,
     storage_root: String,
     pub exit_requested: bool,
+    /// Local SMS completions queued during a guest call.
+    #[serde(skip)]
+    pub(crate) sms_results: u8,
     /// Diagnostics: how often each table slot was called. Not serialized:
     /// histograms reset on restore and serde has no >32 array support.
     #[serde(skip, default = "default_slot_calls")]
@@ -596,6 +599,7 @@ impl Guest {
             files,
             storage_root: DEFAULT_STORAGE_ROOT.to_string(),
             exit_requested: false,
+            sms_results: 0,
             slot_calls: [0; TABLE_SLOTS],
             glyph_buf: 0,
             dirty_files: std::collections::HashSet::new(),
@@ -2321,8 +2325,16 @@ impl Guest {
                 self.audio_sink.stop_bgm();
                 MR_SUCCESS
             }
-            59 | 60 => MR_FAILED, // SMS/call: never dial out
-            61 => 0,              // network id
+            59 => {
+                // Offline SMS sink. Never read or forward the number or text.
+                const MR_SMS_RESULT_FLAG: u32 = 16;
+                if self.cpu.reg_get(self.cpu.mode(), R2) & MR_SMS_RESULT_FLAG != 0 {
+                    self.sms_results = self.sms_results.saturating_add(1);
+                }
+                MR_SUCCESS
+            }
+            60 => MR_FAILED, // Never dial out.
+            61 => 0,         // network id
             62 => {
                 let url = self.guest_cstring(self.cpu.reg_get(self.cpu.mode(), R0), 256);
                 log::debug!("mr_connectWAP({:?})", String::from_utf8_lossy(&url));
@@ -2595,13 +2607,11 @@ impl Guest {
                         String::from_utf8_lossy(&bytes[..line_end])
                     );
                 }
-                let package = self
-                    .files
-                    .iter()
-                    .find(|(name, _)| name == "app.mrp")
-                    .map(|(_, data)| data.as_slice())
-                    .unwrap_or(&[]);
-                match self.network.send(socket, &bytes, package) {
+                let files = &self.files;
+                match self
+                    .network
+                    .send_with_store(socket, &bytes, |id| store_package(files, id))
+                {
                     Some(count) => count as i32,
                     None => MR_FAILED,
                 }
@@ -4919,6 +4929,9 @@ impl Guest {
             else {
                 continue;
             };
+            if is_plugin_placeholder(&self.files, safe, data) {
+                continue;
+            }
             let path = dir.join(safe);
             if let Some(parent) = path.parent() {
                 std::fs::create_dir_all(parent)?;
@@ -4974,6 +4987,9 @@ impl Guest {
             };
             // The guest may hold the same file under backslash separators;
             // update that twin first so existing handles stay coherent.
+            if is_plugin_placeholder(&guest.files, &guest_path, &data) {
+                continue;
+            }
             let twin = guest_path.replace('/', "\\");
             let existing = guest.files.iter_mut().find(|(entry, _)| {
                 *entry == guest_path || *entry == twin || entry.eq_ignore_ascii_case(&guest_path)
@@ -5547,6 +5563,35 @@ fn ram_entry_range(package: &[u8], name: &[u8]) -> Option<std::ops::Range<usize>
     None
 }
 
+/// The store id is the network-order word at offset 192 in plugin packages.
+fn store_package(files: &[(String, Vec<u8>)], id: u32) -> Option<&[u8]> {
+    for (path, data) in files {
+        if path.to_ascii_lowercase().ends_with(".mrp")
+            && data.starts_with(b"MRPG")
+            && data.get(192..196) == Some(id.to_be_bytes().as_slice())
+        {
+            return Some(data);
+        }
+    }
+    // Older loaders use a completed transfer as a presence check. Keep
+    // that fallback in memory only. It cannot supply executable plugins.
+    let path = match id {
+        480_010 => "plugins/netpay.mrp",
+        490_284 => "plugins/flaengine.mrp",
+        _ => return None,
+    };
+    log::warn!("Missing {path}: mount the plugin in the system directory to run it");
+    file_position(files, "app.mrp").map(|index| files[index].1.as_slice())
+}
+
+/// Old offline downloads could leave a copy of the game under a plugin name.
+fn is_plugin_placeholder(files: &[(String, Vec<u8>)], name: &str, data: &[u8]) -> bool {
+    crate::vfs::DEVICE_FILES
+        .iter()
+        .any(|path| path.ends_with(".mrp") && path.eq_ignore_ascii_case(name))
+        && file_position(files, "app.mrp").is_some_and(|index| files[index].1 == data)
+}
+
 fn normalize_file_path(path: &str) -> String {
     path.split(['/', '\\'])
         .filter(|part| !part.is_empty() && *part != ".")
@@ -5947,6 +5992,30 @@ mod tests {
         guest.cpu.reg_set(mode, R0, 1014);
         assert_eq!(guest.dispatch(38, &mut screen), 0);
         assert_eq!(guest.r32(output), address);
+    }
+
+    #[test]
+    fn offline_store_selects_the_requested_package_and_rejects_missing_content() {
+        let mut plugin = vec![0; 200];
+        plugin[..4].copy_from_slice(b"MRPG");
+        plugin[192..196].copy_from_slice(&480_010u32.to_be_bytes());
+        let files = vec![
+            ("app.mrp".into(), b"MRPG-game".to_vec()),
+            ("netpay.mrp".into(), plugin.clone()),
+        ];
+        assert_eq!(store_package(&files, 480_010), Some(plugin.as_slice()));
+        assert_eq!(store_package(&files, 12345), None);
+        assert!(is_plugin_placeholder(
+            &files,
+            "PLUGINS/NetPay.mrp",
+            b"MRPG-game"
+        ));
+        assert!(!is_plugin_placeholder(
+            &files,
+            "plugins/netpay.mrp",
+            &plugin
+        ));
+        assert!(!is_plugin_placeholder(&files, "save.dat", b"MRPG-game"));
     }
 
     #[test]
@@ -7379,6 +7448,30 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("create persistence dir");
         dir
+    }
+
+    #[test]
+    fn offline_plugin_placeholder_neither_persists_nor_shadows_device_files() {
+        let dir = temp_persistence_dir("plugin");
+        let plugin = "plugins/netpay.mrp";
+        let mut guest = Guest::new(
+            GuestConfig::default(),
+            vec![
+                ("app.mrp".into(), b"game".to_vec()),
+                (plugin.into(), Vec::new()),
+            ],
+        );
+        write_guest_file(&mut guest, plugin, b"game");
+        assert_eq!(guest.flush_persistence(&dir).unwrap(), 0);
+        std::fs::create_dir(dir.join("plugins")).unwrap();
+        std::fs::write(dir.join(plugin), b"game").unwrap();
+        guest.files[1].1 = b"device".to_vec();
+        assert_eq!(guest.load_persistence(&dir).unwrap(), 0);
+        assert_eq!(guest.file_data(plugin), Some(b"device".as_slice()));
+        std::fs::write(dir.join(plugin), b"updated").unwrap();
+        assert_eq!(guest.load_persistence(&dir).unwrap(), 1);
+        assert_eq!(guest.file_data(plugin), Some(b"updated".as_slice()));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
