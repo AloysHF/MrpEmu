@@ -513,6 +513,13 @@ impl MrpMachine {
             }
         }
 
+        // Deliver MR_SMS_RESULT after the native callback has unwound.
+        if let Some(guest) = bridge.vm.guest.as_mut() {
+            let count = std::mem::take(&mut guest.sms_results);
+            for _ in 0..count {
+                pump(bridge, 9, 0, 0);
+            }
+        }
         bridge.present();
         // Sync the presented guest screen into the machine's public screen
         // so frontends and tests observe post-boot drawing.
@@ -788,6 +795,26 @@ mod tests {
             MrpMachine::load(data),
             Err(MrpError::BadMagic { .. })
         ));
+    }
+
+    #[test]
+    fn offline_sms_result_is_opt_in_and_deferred() {
+        for (flags, expected) in [(8, 0), (24, 9)] {
+            let mut machine = MrpMachine::load(sample_package()).unwrap();
+            let mut guest = Guest::new(machine.guest_config(), Vec::new());
+            let recorded = record_native_events(&mut guest);
+            let send = guest.r32(TABLE_BASE + 59 * 4);
+            guest.cpu.reg_set(guest.cpu.mode(), 2, flags);
+            assert_eq!(guest.run_guest(send, 100, &mut machine.screen).unwrap(), 0);
+            assert_eq!(guest.r32(recorded), 0);
+            machine.script = Some(ScriptBridge::with_guest(guest, machine.screen.clone()));
+            machine.run_frame_at(Duration::ZERO);
+            let guest = machine.guest_ref().unwrap();
+            assert_eq!(guest.r32(recorded), expected);
+            assert_eq!(guest.r32(recorded + 4), 0);
+            assert_eq!(guest.r32(recorded + 8), 0);
+            assert_eq!(guest.sms_results, 0);
+        }
     }
 
     #[test]

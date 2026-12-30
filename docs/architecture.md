@@ -79,14 +79,23 @@ The frontends may seed guest storage with optional device files at load
 time. The core supplies fallback bitmap fonts and the GB12 companion file
 for applications that read them directly. Native edit dialogs accept text
 from the frontend and return UCS-2 text through the guest's edit handle.
-Network calls run through an offline simulator (`network.rs`). Host names
-resolve to a loopback-style address, sockets connect and report their state
-through `mr_plat(MR_CONNECT)`, and a complete HTTP request is answered from
-local rules: the store's `simpleDownload` endpoint returns a platform
-envelope carrying the running package, so plugin downloads complete without
-a server. Nothing in the simulator touches the host network, which keeps
-replays deterministic. The download flow also exercises `mr_rename` and
-`mr_rmDir`, which the filesystem now implements.
+The offline simulator (`network.rs`) resolves hosts locally and reports
+socket state through `mr_plat(MR_CONNECT)`. For `/simpleDownload` it looks
+up the requested store ID in local MRP headers (big-endian word at offset
+192) and returns the package in a TLV envelope. The lookup runs after the
+complete HTTP request arrives. The simulator acknowledges `/dl_confirm`.
+Missing content returns HTTP 404. Two legacy plugin requests retain a
+temporary copy of the application for loaders that only check transfer
+completion. This copy cannot execute plugin code. The persistence layer
+skips byte-identical application copies under device plugin names on both
+save and restore, so old downloads cannot shadow a mounted plugin.
+
+The registration service accepts the legacy HTTP separator and host
+spelling used by native plugins. Responses to `/payOneAsTlv` and `/payOne`
+stay local. The offline SMS sink discards messages and delivers
+`MR_SMS_RESULT` after the guest callback returns when flag 16 is set.
+No socket, phone call, SMS or purchase reaches an external service.
+
 The framebuffer supports arbitrary feature-phone sizes (240×320 by
 default). The intended size comes from a generated resolution database
 (`resolution_db.rs`, keyed by content checksum and size) or an explicit

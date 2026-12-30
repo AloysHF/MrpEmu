@@ -43,6 +43,11 @@ The core looks for optional device files in RetroArch's **System/BIOS**
 directory and then beside the content. Use the same filenames and directory
 layout as the [standalone emulator](Standalone-Emulator.md#optional-device-files).
 
+If a download returns to the title, place the required plugin (for
+example `plugins/netpay.mrp`) under System/BIOS and reload the content.
+Old cached copies of the running game under a plugin name are ignored.
+SMS and registration responses are simulated locally.
+
 ## Current Features
 
 - `.mrp` content loading

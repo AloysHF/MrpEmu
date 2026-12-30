@@ -57,11 +57,20 @@ mrpemu [OPTIONS] <MRP_PATH>
 | `--save-state <PATH>` | path | Write a machine snapshot when the run ends (after the last frame or when the window closes). |
 | `-v, --verbose` | flag | Enable debug logging. |
 
-Applications that need Mythroad plugins (payment, Flash engine) download
-them through the store endpoint when the plugin is absent; the offline
-network simulator answers that download locally. Mounting the real plugins
-with `--system-dir` (the layout described below) skips the download and is
-the recommended setup for engine plugins.
+If a game returns to its title after a download, check whether it needs
+an executable plugin. Put the original plugin in the layout below and
+restart the game with `--system-dir` pointing to the parent of `plugins`.
+For example, 神兽传说3 build 1001 needs `plugins/netpay.mrp` to advance
+from the opening story to the first quest. Old cached copies of the game
+under that plugin name are ignored. There is no need to delete saves.
+
+Registration prompts are guest UI. The emulator simulates SMS events
+locally and never sends messages or makes payments. An offline response
+cannot supply missing story chapters or other external content.
+The online build 1012 also requests a separate chapter package with store
+ID 705012. If you have a device backup, preserve its guest folder layout
+under `--persist-dir`. Progress beyond that request is unverified.
+
 The screen defaults to 240×320. Known package builds are listed in the
 core's resolution database (keyed by content checksum) and boot at their
 original size; `--resolution` forces a size for this run. File and folder
