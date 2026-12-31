@@ -31,7 +31,10 @@ provide:
 
 ## Workspace layout
 
-MrpEmu is a Rust workspace split into three crates:
+MrpEmu uses the `mrpemu` command, crates and libretro core identifiers. It is a
+Rust workspace (edition 2021) split into three crates. `cargo build --workspace`
+builds both frontends and the shared core, while a plain `cargo build` builds
+the libretro core and its dependencies:
 
 ```
 crates/
