@@ -29,6 +29,45 @@ cargo build -p mrpemu --release
 
 The binary is produced at `target/release/mrpemu` (`.exe` on Windows).
 
+## GUI launcher
+
+Starting `mrpemu` with **no arguments** opens a launcher window instead of
+printing a CLI error. It lets you pick an `.mrp` application package and an
+optional system directory, and spawns the same executable with explicit CLI
+arguments. Dropping a file sets the application; dropping a folder sets the
+system directory.
+
+The launcher shows the equivalent command line (`mrpemu.exe …`) live as you
+edit the form, with a copy button for pasting into a terminal. An optional
+extra-arguments field appends additional CLI flags (for example
+`--virtual-keypad`) to both the preview and the launched process. The
+`添加参数` list is generated from the real `mrpemu` CLI definition, so every
+available option is listed with its Chinese description, value placeholder and
+default; clicking an entry inserts it. Typing `--` shows matching completions,
+and the field checks the input live: unknown options, missing values, values
+already set by the form (`--system-dir`), duplicates and stray positional
+arguments are reported and block launching until fixed.
+
+The system directory is optional and holds Mythroad device files such as
+plugins (`plugins/`) and fonts (`system/`). Leaving the field empty passes no
+`--system-dir`, so the emulator looks beside the application package and uses
+its built-in fallback resources; a non-empty path that does not exist blocks
+launching.
+
+Passing **any** argument — including `--help`, `--version`, a game path, or a
+headless flag — bypasses the launcher and keeps the command-line behaviour
+described below. The launcher remembers recent applications and the last system
+directory in the platform config directory (`%APPDATA%\mrpemu` on Windows,
+`~/Library/Application Support/mrpemu` on macOS, `$XDG_CONFIG_HOME/mrpemu` or
+`~/.config/mrpemu` on Linux). Child output goes to
+`%TEMP%\mrpemu-last-launch.log` and its tail is shown if the emulator exits
+with an error. When started by double-click on Windows, the short-lived
+console window is hidden; a terminal you opened yourself stays open.
+
+The launcher UI lives in the shared
+[`emu-shell`](https://github.com/AloysHF/emu-shell) crate so future emulator
+projects can reuse the same shell instead of copying the window code.
+
 ## Synopsis
 
 ```text

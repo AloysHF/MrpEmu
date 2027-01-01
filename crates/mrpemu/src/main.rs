@@ -14,6 +14,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 mod audio;
+mod launcher;
 
 use mrpemu_core::cfunction::{reset_instruction_counter, set_instruction_budget};
 use mrpemu_core::emulator::FRAME_RATE;
@@ -400,6 +401,16 @@ fn finish_run(machine: &mut MrpMachine, args: &Args) -> Result<()> {
 }
 
 fn main() -> Result<()> {
+    // Bare executable (for example a Windows double-click) opens the shared
+    // launcher instead of printing a CLI error into a console that vanishes.
+    // Any argument keeps the existing command-line behaviour unchanged.
+    if std::env::args_os().len() == 1 {
+        return launcher::run();
+    }
+    run_cli()
+}
+
+fn run_cli() -> Result<()> {
     let args = Args::parse();
     let level = if args.verbose {
         log::LevelFilter::Debug
