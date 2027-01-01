@@ -87,6 +87,12 @@ MrpEmu uses the `mrpemu` command, crates and libretro core identifiers.
 
 ### Standalone Mode
 
+Running `mrpemu` without any arguments opens a GUI launcher (pick an `.mrp`
+package, or drag it in, optionally choose a system directory; preview and copy
+the equivalent command line, and add extra CLI arguments via a picker with
+completions and live validation). Passing any argument keeps the command-line
+behaviour below unchanged.
+
 ```bash
 cargo run --release -p mrpemu -- path/to/app.mrp
 ```
